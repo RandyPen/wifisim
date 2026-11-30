@@ -1,6 +1,9 @@
-import {parseScene,materialNames,estimate,received,coverageByFloor,totalCoverage,placeRelay,floorsOf,floorName,levelOf,contains,elevations,doorOf,doorLoss,doorMaterialNames,cutDoor,signalBias,neutralBias,correction,type Bias,type Reading,type Footprint,type Wall,type Door,type DoorMaterial,type Scene,type Point,type Band,type Mode,type Material} from './radio';
+import {parseScene,materialNames,estimate,received,coverageByFloor,totalCoverage,placeRelay,floorsOf,floorName,levelOf,contains,elevations,doorOf,doorLoss,doorMaterialNames,cutDoor,signalBias,neutralBias,correction,type Bias,type Reading,type Footprint,type Room,type Wall,type Door,type DoorMaterial,type Stair,type Scene,type Point,type Band,type Mode,type Material} from './radio';
 import {examples} from './examples';
 import {buildingCamera} from './camera';
+import {edgesOf,stairTread} from './structure';
+import {rayTracePackage} from './ray-export';
+import {finishColors,roomFinish,furnitureBoxes,partitionWall,type Box,type Panel} from './interior';
 
 function el<T extends HTMLElement=HTMLElement>(id:string){return document.getElementById(id) as T;}
 const canvas=el<HTMLCanvasElement>('map');
@@ -21,7 +24,7 @@ const readings:Record<Band,Reading[]>={2.4:[],5:[],6:[]};
 const biases:Record<Band,Bias>={2.4:neutralBias,5:neutralBias,6:neutralBias};
 let project:(p:Point,z?:number)=>Point;
 let unproject:(p:Point)=>Point;
-let yaw=.70,sectionEnabled=false,sectionPosition=.55,volumeEnabled=true,weakOnly=false;
+let yaw=.70,sectionEnabled=false,sectionPosition=.55,interiorView=true,volumeEnabled=false,weakOnly=false;
 let frame=0;
 let drag:{id:number,x:number}|undefined;
 type HeatCell = {x:number,y:number,w:number,h:number,color:string};
@@ -29,6 +32,7 @@ let floorHeat: HeatCell[][]=[];
 let sectionHeat: HeatCell[]|undefined;
 type VolumePoint={point:Point,z:number,signal:number};
 let volumeHeat:VolumePoint[]|undefined;
+let traceResult:{sceneId:string,points:VolumePoint[]}|undefined;
 let scores: number[]=[];
 let floorScores:number[][]=[];
 const inside=(p:Point)=>floorsOf(scene)[levelOf(p)]?.rooms.some(r=>contains(r,p));
@@ -106,6 +110,11 @@ function hasIndoorAir(p:Point,level:number,levels:ReturnType<typeof floorsOf>){
 }
 function volumePoints(){
   if(volumeHeat) return volumeHeat;
+  if(traceResult) {
+    const points=traceResult.points.filter(item=>!weakOnly||item.signal<target);
+    const stride=Math.max(1,Math.ceil(points.length/6500));
+    return volumeHeat=points.filter((_,index)=>index%stride===0);
+  }
   const levels=floorsOf(scene),elevation=elevations(scene);
   const step=Math.max(scene.width,scene.depth)/20;
   const nx=Math.ceil(scene.width/step),ny=Math.ceil(scene.depth/step);
@@ -162,24 +171,147 @@ function sliceCells(y:number){
   }
   return sectionHeat=result;
 }
+function paintStair(stair:Stair,bottom:number,top:number){
+  const rise=top-bottom,steps=stair.steps??Math.ceil(rise/.185);
+  const sin=Math.sin(yaw),cos=Math.cos(yaw);
+  const depth=(p:Point,z:number)=>sin*p.x+cos*p.y+.42*z;
+  const faces:{vertices:{p:Point,z:number}[],tone:string}[]=[];
+  for(let i=0;i<steps;i++){
+    const [a,b]=stairTread(stair,i/steps),[c,d]=stairTread(stair,(i+1)/steps);
+    const lower=bottom+rise*i/steps,upper=bottom+rise*(i+1)/steps;
+    faces.push({vertices:[{p:a,z:upper},{p:b,z:upper},{p:d,z:upper},{p:c,z:upper}],tone:i%2?'#a49680':'#b2a38c'});
+    faces.push({vertices:[{p:a,z:lower},{p:b,z:lower},{p:b,z:upper},{p:a,z:upper}],tone:'#6d6458'});
+    for(const [p,q] of [[a,c],[b,d]]){
+      faces.push({vertices:[{p,z:lower-.09},{p:q,z:upper-.09},{p:q,z:upper},{p,z:upper}],tone:'#746a5d'});
+    }
+  }
+  const order=(face:typeof faces[number])=>face.vertices.reduce((sum,v)=>sum+depth(v.p,v.z),0)/face.vertices.length;
+  faces.sort((a,b)=>order(a)-order(b));
+  for(const {vertices,tone} of faces) polygon(vertices.map(v=>project(v.p,v.z)),tone,'#343b42a9');
+  const inset=Math.min(.055,stair.width*.12);
+  const foot=stairTread(stair,.04,inset),head=stairTread(stair,.98,inset),rail=.84;
+  for(let side=0;side<2;side++){
+    line(project(foot[side],bottom+rise*.04+rail),project(head[side],bottom+rise*.98+rail),'#d9c3a2',1.75);
+    for(const fraction of [.04,.32,.64,.98]){
+      const p=stairTread(stair,fraction,inset)[side],z=bottom+rise*fraction;
+      line(project(p,z),project(p,z+rail),'#c2ad92',1.1);
+    }
+  }
+}
+
+function planStair(stair:Stair){
+  const start=stairTread(stair,0),end=stairTread(stair,1);
+  polygon([project(start[0]),project(start[1]),project(end[1]),project(end[0])],'#514d4a96','#d6c0a0db');
+  for(let i=1;i<8;i++){
+    const [a,b]=stairTread(stair,i/8);
+    line(project(a),project(b),'#e4cfabca');
+  }
+  const tip=project(stair.to),middle=project(stair.from);
+  line(middle,tip,'#f8e3c4',1.5);
+  const angle=Math.atan2(tip.y-middle.y,tip.x-middle.x);
+  for(const sign of [-1,1]){
+    line(tip,{x:tip.x-7*Math.cos(angle+sign*.48),y:tip.y-7*Math.sin(angle+sign*.48)},'#f8e3c4',1.5);
+  }
+}
+function shade(color:string,factor:number){
+  const value=parseInt(color.slice(1),16);
+  return `rgb(${[value>>16,(value>>8)&255,value&255].map(n=>Math.min(255,Math.round(n*factor))).join(',')})`;
+}
+
+function paintFinish(room:Room,z:number){
+  const {x,y,w,h}=room;
+  const [base,seam,light]=finishColors(room);
+  polygon(roomRect(x,y,w,h,z),base,'#9a8e79');
+  const type=roomFinish(room);
+  const step=Math.max(type==='oak'?.24:.63,Math.max(w,h)/80);
+  for(let row=0;row*step<h;row++){
+    const y0=y+row*step,y1=Math.min(y+h,y0+step);
+    if(type==='oak'&&row%3===0) polygon(roomRect(x,y0,w,y1-y0,z),'#f8ce9e69');
+    if(row) line(project({x,y:y0},z),project({x:x+w,y:y0},z),seam,.7);
+    const run=type==='oak'?1.45:step,initial=type==='oak'?(row%3)*run/3:run;
+    for(let dx=initial;dx<w;dx+=run){
+      line(project({x:x+dx,y:y0},z),project({x:x+dx,y:y1},z),seam,.7);
+      if(type==='oak'&&dx+.016<w) line(project({x:x+dx+.016,y:y0},z),project({x:x+dx+.016,y:y1},z),light,.4);
+    }
+  }
+}
+
+function paintBox(box:Box,levelHeight:number,normalX:number,normalY:number){
+  const {x,y,w,d,z,h,color}=box;
+  const lo=z+levelHeight,hi=lo+h;
+  const face=(a:Point,b:Point,tone:string)=>polygon([project(a,lo),project(b,lo),project(b,hi),project(a,hi)],tone);
+  const frontX=normalX>=0?x+w:x,frontY=normalY>=0?y+d:y;
+  face({x:frontX,y},{x:frontX,y:y+d},shade(color,.77));
+  face({x,y:frontY},{x:x+w,y:frontY},shade(color,.89));
+  polygon(roomRect(x,y,w,d,hi),shade(color,1.04));
+}
+
+function paintPanel(panel:Panel,z:number,normal?:Point,thickness=.14){
+  const {a,b,bottom,top,glass}=panel,low=z+bottom,high=z+top;
+  if(glass){
+    polygon([project(a,low),project(b,low),project(b,high),project(a,high)],'#a4d5df9e','#e5f0ef');
+    const p={x:(a.x+b.x)/2,y:(a.y+b.y)/2},base=project(p,low),up=project(p,high);
+    line(base,up,'#496b76',1.6);
+    line(project(a,low),project(b,low),'#faf9ec',1.6);
+    line(project(a,high),project(b,high),'#faf9ec',1.6);
+    return;
+  }
+  const color=interiorView?'#ded9cd':'#8fa5aa80';
+  const offset=(p:Point)=>normal?{x:p.x+normal.x*thickness,y:p.y+normal.y*thickness}:p;
+  polygon([project(a,low),project(b,low),project(b,high),project(a,high)],color,interiorView?'#b8b0a4':'#adcbd985');
+  if(normal&&interiorView){
+    polygon([project(a,high),project(b,high),project(offset(b),high),project(offset(a),high)],'#f7f2e7','#c2bbae');
+    polygon([project(b,low),project(offset(b),low),project(offset(b),high),project(b,high)],'#b8b3aa');
+  }
+}
+
 function paintBuilding(w:number,h:number){
   const levels=floorsOf(scene),elevation=elevations(scene),top=elevation.at(-1)!;
   project=buildingCamera(scene.width,scene.depth,top,w,h,yaw);
   const sliceY=scene.depth*sectionPosition;
+  const vx=Math.sin(yaw),vy=Math.cos(yaw);
   for(const [level,floor] of levels.entries()){
-    const z=elevation[level],height=Math.min(floor.height,.9);
-    map.globalAlpha=sectionEnabled||volumeEnabled?.24:level===floorLevel?.91:.67;
-    for(const cell of floorCells(level)) polygon(roomRect(cell.x,cell.y,cell.w,cell.h,z),cell.color);
-    map.globalAlpha=sectionEnabled?.59:.83;
-    for(const r of floor.rooms){
-      const border=roomRect(r.x,r.y,r.w,r.h,z);
-      for(let i=0;i<4;i++) line(border[i],border[(i+1)%4],'#c6d9e2bc');
+    const z=elevation[level],height=Math.min(floor.height,2.65);
+    const base=z-(level===0?.23:scene.upperFloors![level-1].slab==='concrete'?.25:.16);
+    const outline=edgesOf(floor);
+    const panelColors=interiorView?{side:'#8d9390',front:'#78817f'}:{side:'#3e5868',front:'#566d78'};
+    const windows=floor.windows??[];
+    for(const {a,b,normal} of outline){
+      const facing=vx*normal.x+vy*normal.y;
+      if(facing<-.03){
+        for(const panel of partitionWall(a,b,height,windows)) paintPanel(panel,z,normal);
+      }
+      polygon([project(a,z),project(b,z),project(b,base),project(a,base)],facing<0?panelColors.side:panelColors.front,'#8aa0ad8f');
     }
+    if(interiorView){
+      for(const room of floor.rooms) paintFinish(room,z);
+    }else{
+      map.globalAlpha=sectionEnabled||volumeEnabled?.24:level===floorLevel?.91:.67;
+      for(const cell of floorCells(level)) polygon(roomRect(cell.x,cell.y,cell.w,cell.h,z),cell.color);
+      map.globalAlpha=sectionEnabled?.59:.83;
+      for(const r of floor.rooms){
+        const border=roomRect(r.x,r.y,r.w,r.h,z);
+        for(let i=0;i<4;i++) line(border[i],border[(i+1)%4],'#c6d9e2bc');
+      }
+    }
+    const order:(Point&{depth:number,paint:()=>void})[]=[];
+    const schedule=(p:Point,paint:()=>void)=>order.push({...p,depth:p.x*vx+p.y*vy,paint});
     for(const item of floor.walls){
       if(item.material==='door') continue;
-      const high=z+height;
-      polygon([project(item.a,z),project(item.b,z),project(item.b,high),project(item.a,high)],'#a9c7d670','#adcbd985');
+      const height=interiorView?1.23:1.16;
+      schedule({x:(item.a.x+item.b.x)/2,y:(item.a.y+item.b.y)/2},()=>{
+        for(const panel of partitionWall(item.a,item.b,height,windows)) paintPanel(panel,z);
+      });
     }
+    for(const item of floor.furniture??[]){
+      const boxes=furnitureBoxes(item);
+      if(item.kind==='rug') {for(const box of boxes) paintBox(box,z,vx,vy);continue;}
+      for(const box of boxes){
+        schedule({x:box.x+box.w/2,y:box.y+box.d/2},()=>paintBox(box,z,vx,vy));
+      }
+    }
+    map.globalAlpha=interiorView?1:sectionEnabled?.2:.4;
+    order.sort((a,b)=>a.depth-b.depth);for(const item of order) item.paint();
     map.globalAlpha=1;
     for(const opening of scene.upperFloors?.[level-1]?.openings??[]){
       const border=roomRect(opening.x,opening.y,opening.w,opening.h,z);
@@ -212,13 +344,16 @@ function paintBuilding(w:number,h:number){
     for(const z of elevation) line(project(start,z),project(end,z),'#deedf893',1);
     map.setLineDash([]);
   }
+  for(const [i,floor] of (scene.upperFloors??[]).entries()){
+    for(const stair of floor.stairs??[]) paintStair(stair,elevation[i],elevation[i+1]);
+  }
   for(const [level,floor] of levels.entries()){
     for(const item of floor.walls) if(item.material==='door') paintDoor(item,floor.height,elevation[level]);
   }
   for(const [level,floor] of levels.entries()){
     const corners=floor.rooms.flatMap(r=>roomRect(r.x,r.y,r.w,r.h,elevation[level]));
     const p=corners.reduce((left,right)=>left.x<=right.x?left:right);
-    map.font='650 11px system-ui';map.textBaseline='bottom';map.textAlign='left';map.fillStyle='#e4f3f9';
+    map.font='700 11px system-ui';map.textBaseline='bottom';map.textAlign='left';map.fillStyle=interiorView?'#2b4651':'#e4f3f9';
     map.fillText(floorName(scene,level),p.x+3,p.y-4);
   }
   const mainZ=elevation[levelOf(main)],relayZ=elevation[levelOf(relay)];
@@ -237,10 +372,11 @@ function draw(){
   canvas.width=Math.round(w*dpi);canvas.height=Math.round(h*dpi);
   map.scale(dpi,dpi);
   const bg=map.createRadialGradient(w*.53,h*.43,10,w*.53,h*.43,w*.7);
-  bg.addColorStop(0,'#203d4e');bg.addColorStop(1,'#0b1c2a');
+  const studio=view==='building'&&interiorView;
+  bg.addColorStop(0,studio?'#f5f3ee':'#203d4e');bg.addColorStop(1,studio?'#dce5e6':'#0b1c2a');
   map.fillStyle=bg;map.fillRect(0,0,w,h);
   for(let x=10;x<w;x+=17) for(let y=10;y<h;y+=17){
-    map.fillStyle='#a6cbdb23';map.fillRect(x,y,1,1);
+    map.fillStyle=studio?'#47636a25':'#a6cbdb23';map.fillRect(x,y,1,1);
   }
   if(view==='building'){paintBuilding(w,h);return;}
   const floor=floorsOf(scene)[floorLevel];
@@ -290,6 +426,8 @@ function draw(){
       else line(project(item.a),project(item.b),'#e8f5fb',3);
     }
   }
+  const stairs=[...(scene.upperFloors?.[floorLevel-1]?.stairs??[]),...(scene.upperFloors?.[floorLevel]?.stairs??[])];
+  for(const stair of stairs) planStair(stair);
   map.textAlign='center';map.textBaseline='middle';map.font='650 13px system-ui';
   for(const r of floor.rooms){
     const p=project(center(r));map.fillStyle='#122f44';
@@ -322,14 +460,20 @@ function pressed(root:HTMLElement, attribute:string,value:string){
 }
 function render(){
   pressed(bands,'band',String(band));pressed(modes,'mode',mode);pressed(views,'view',view);pressed(mapTools,'tool',mapTool);
+  if(traceResult&&(mode!=='single'||traceResult.sceneId!==rayTracePackage(scene,main,band,power).sceneId)){
+    traceResult=undefined;el('rt-status').textContent='场景或主路由设置已变化，现为浏览器快速估算。可重新导出追踪。';
+  }
   const whole=view==='building';
   canvas.classList.toggle('flat',view==='2d');
   canvas.classList.toggle('orbit',whole);
-  canvas.setAttribute('aria-label',whole?'可旋转的整栋 WiFi 覆盖模型':'本层户型与预测热图');
+  const stairCount=(scene.upperFloors??[]).reduce((count,floor)=>count+(floor.stairs?.length??0),0);
+  canvas.setAttribute('aria-label',whole?'可旋转的整栋 WiFi 覆盖模型'+(stairCount?`，含 ${stairCount} 段楼梯`:''):'本层户型与预测热图');
   el('section-controls').hidden=!whole;el('building-controls').hidden=!whole;el('compass').hidden=whole;
   el('section-slider').hidden=!sectionEnabled;
   el('weak-filter').hidden=!volumeEnabled;
   el<HTMLInputElement>('weak-only').checked=weakOnly;
+  el<HTMLInputElement>('interior-toggle').checked=interiorView;
+  el('map-legend').hidden=whole&&interiorView;
   el<HTMLInputElement>('volume-toggle').checked=volumeEnabled;
   el<HTMLInputElement>('section-toggle').checked=sectionEnabled;
   el('section-position').textContent=numberText(scene.depth*sectionPosition)+' m';
@@ -345,7 +489,7 @@ function render(){
   el('map-band').textContent=band+' GHz';el('map-mode').textContent=config[mode];
   const room=levelOf(probe)===floorLevel?floor.rooms.find(r=>contains(r,probe)):undefined;
   const upstream=backhaul();
-  el('point-readout').textContent=(whole?(sectionEnabled?'按接收高度估算 · 虚线标出各层高度':volumeEnabled?(weakOnly?`仅显示低于 ${target} dBm 的三维采样点`:'各点为不同位置和高度的 RSSI · 拖动旋转'):'楼层热图对应离地 1.15 m · 拖动旋转'):room?`${room.name}预测 ${db(sample(probe))}`:'点击图上任意房间测点')+(mode==='single'?'':` · 节点在${floorName(scene,levelOf(relay))} · 回程 ${db(upstream)}`);
+  el('point-readout').textContent=(whole?(sectionEnabled?'按接收高度估算 · 虚线标出各层高度':volumeEnabled?(weakOnly?`仅显示低于 ${target} dBm 的三维采样点`:traceResult?'Sionna RT 射线追踪点云 · 拖动旋转':'各点为不同位置和高度的 RSSI · 拖动旋转'):interiorView?'室内模型 · 可切换三维信号点云':'楼层热图对应离地 1.15 m · 拖动旋转'):room?`${room.name}预测 ${db(sample(probe))}`:'点击图上任意房间测点')+(mode==='single'?'':` · 节点在${floorName(scene,levelOf(relay))} · 回程 ${db(upstream)}`);
   const calibrated=readings[band].filter(r=>!r.validation);
   const validation=readings[band].filter(r=>r.validation);
   const error=(bias:Bias)=>validation.reduce((total,r)=>total+Math.abs(r.signal-estimate(scene,main,r.point,band,power)-signalBias(bias,main,r.point)),0)/validation.length;
@@ -473,12 +617,17 @@ canvas.addEventListener('pointermove',event=>{
 canvas.addEventListener('lostpointercapture',()=>{drag=undefined;});
 el<HTMLInputElement>('section-toggle').addEventListener('change',event=>{
   sectionEnabled=(event.currentTarget as HTMLInputElement).checked;
-  if(sectionEnabled) volumeEnabled=false;
+  if(sectionEnabled){volumeEnabled=false;interiorView=false;}
   render();
 });
 el<HTMLInputElement>('volume-toggle').addEventListener('change',event=>{
   volumeEnabled=(event.currentTarget as HTMLInputElement).checked;
-  if(volumeEnabled) sectionEnabled=false;
+  if(volumeEnabled){sectionEnabled=false;interiorView=false;}
+  render();
+});
+el<HTMLInputElement>('interior-toggle').addEventListener('change',event=>{
+  interiorView=(event.currentTarget as HTMLInputElement).checked;
+  if(interiorView){sectionEnabled=false;volumeEnabled=false;}
   render();
 });
 el<HTMLInputElement>('weak-only').addEventListener('change',event=>{
@@ -544,17 +693,47 @@ importer.addEventListener('change',async()=>{
   try{if(file.size>1024*1024) throw new Error('户型文件须小于 1 MB。');setScene(parseScene(JSON.parse(await file.text())),'导入户型');}
   catch(error){el('notice').textContent=error instanceof Error?error.message:'无法读取户型。';}
 });
-el('export').addEventListener('click',()=>{
-  const url=URL.createObjectURL(new Blob([JSON.stringify(scene,null,2)],{type:'application/json'}));
-  const link=document.createElement('a');link.href=url;link.download='wifisim-scene.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
+function saveJson(data:unknown,name:string){
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  const link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
+}
+el('export').addEventListener('click',()=>saveJson(scene,'wifisim-scene.json'));
+el('rt-export').addEventListener('click',()=>{
+  saveJson(rayTracePackage(scene,main,band,power),'wifisim-sionna.json');
+  el('rt-status').textContent='已导出当前频段和主路由。默认外墙、楼板与天线参数需按实测核对。';
+});
+el<HTMLInputElement>('rt-import').addEventListener('change',async event=>{
+  const input=event.currentTarget as HTMLInputElement,file=input.files?.[0];
+  input.value='';
+  if(!file) return;
+  try{
+    if(file.size>18*1024*1024) throw new Error('请使用较粗的采样间距重新生成，结果须小于 18 MB。');
+    const data=JSON.parse(await file.text());
+    const current=rayTracePackage(scene,main,band,power);
+    if(data?.format!=='wifisim-sionna-result-v1'||!Array.isArray(data.points)) throw new Error('请选择脚本生成的 Sionna RT 结果 JSON。');
+    if(data.sceneId!==current.sceneId) throw new Error('结果与当前户型、频段或主路由设置不匹配。');
+    const max=elevations(scene).at(-1)!;
+    const points:VolumePoint[]=data.points.map((item:unknown)=>{
+      if(!Array.isArray(item)||item.length!==4||!item.every(v=>typeof v==='number'&&Number.isFinite(v))) throw new Error('射线追踪采样点格式无效。');
+      const [x,y,z,signal]=item as [number,number,number,number];
+      if(x<0||x>scene.width+.001||y<0||y>scene.depth+.001||z<0||z>max+.001) throw new Error('射线追踪采样点超出建筑尺寸。');
+      return {point:{x,y},z,signal};
+    });
+    if(!points.length) throw new Error('结果中没有可显示的信号采样点。');
+    traceResult={sceneId:data.sceneId,points};mode='single';view='building';
+    interiorView=false;sectionEnabled=false;volumeEnabled=true;weakOnly=false;
+    el('rt-status').textContent=`已导入 ${points.length} 个射线追踪样点。整栋点云显示追踪结果，覆盖率卡片继续显示快速估算。`;
+    render();
+    el('viewport').scrollIntoView({block:'center'});
+  }catch(error){el('rt-status').textContent=error instanceof Error?error.message:'无法导入射线追踪结果。';}
 });
 for(const button of document.querySelectorAll<HTMLButtonElement>('[data-close]')) button.addEventListener('click',()=>el<HTMLDialogElement>(button.dataset.close!).close());
 const edit=el<HTMLDialogElement>('edit-dialog');
 el('edit').addEventListener('click',()=>{
-  const {width,depth,height,rooms,walls,notes,upperFloors}=scene;
+  const {width,depth,height,rooms,walls,notes,upperFloors,furniture,windows}=scene;
   el<HTMLInputElement>('width').value=String(width);el<HTMLInputElement>('depth').value=String(depth);el<HTMLInputElement>('height').value=String(height);
   const geometry=el<HTMLTextAreaElement>('geometry');
-  geometry.value=JSON.stringify({rooms,walls,notes,upperFloors},null,2);
+  geometry.value=JSON.stringify({rooms,walls,notes,upperFloors,furniture,windows},null,2);
   const div=document.createElement('div');div.className='wall-fields';
   const editLevel=floorLevel;
   const heading=document.createElement('p');
@@ -650,8 +829,17 @@ el('edit-form').addEventListener('submit',event=>{
     for(const floor of floorsOf(draft)){
       floor.rooms=floor.rooms.map(scale);
       floor.walls=floor.walls.map(w=>({...w,a:position(w.a),b:position(w.b)}));
+      floor.furniture=floor.furniture?.map(scale);
+      floor.windows=floor.windows?.map(window=>({...window,a:position(window.a),b:position(window.b)}));
     }
-    for(const floor of draft.upperFloors??[]) floor.openings=floor.openings.map(scale);
+    for(const floor of draft.upperFloors??[]){
+      floor.openings=floor.openings.map(scale);
+      floor.stairs=floor.stairs?.map(stair=>{
+        const dx=stair.to.x-stair.from.x,dy=stair.to.y-stair.from.y;
+        const widthScale=Math.hypot(dy*sx,dx*sy)/Math.hypot(dx,dy);
+        return {...stair,from:position(stair.from),to:position(stair.to),width:stair.width*widthScale};
+      });
+    }
     const next=parseScene(draft), current=floorLevel, old=[main,relay,probe].map(position);
     setScene(next,'已编辑户型');
     if(inside(old[0])) main=old[0];
@@ -708,13 +896,20 @@ el('photo-form').addEventListener('submit',async event=>{
   event.preventDefault();
   if(pending)return;
   if(!photos.length){el('photo-status').textContent='请先拍摄或选择一张照片。';return;}
+  const scaleLength=el<HTMLInputElement>('reference-length'),scaleObject=el<HTMLInputElement>('reference-object').value.trim();
+  if(Boolean(scaleLength.value)!==Boolean(scaleObject)){
+    el('photo-status').textContent='请输入已知长度和对应墙段，或把两项都留空。';return;
+  }
+  const notes=el<HTMLTextAreaElement>('description').value;
+  const description=scaleObject?`已知长度 ${scaleLength.value} 米，对应 ${scaleObject}。
+${notes}`:notes;
   pending=new AbortController();generate.disabled=true;
   el('photo-status').textContent='Kimi 正在辨认房间和墙线，通常需要几十秒。';
   try{
     const response=await fetch('/api/reconstruct',{
       method:'POST',signal:pending.signal,
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+key.value.trim()},
-      body:JSON.stringify({photos,description:el<HTMLTextAreaElement>('description').value,region:el<HTMLSelectElement>('region').value})
+      body:JSON.stringify({photos,description,region:el<HTMLSelectElement>('region').value})
     });
     const content=await response.json();
     if(!response.ok) throw new Error(content.error);

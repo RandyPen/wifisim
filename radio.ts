@@ -1,11 +1,17 @@
 export type Point = {x:number,y:number,level?:number,antennaHeight?:number};
 export type Material = 'light'|'brick'|'concrete'|'glass'|'door';
 export type Footprint = {x:number,y:number,w:number,h:number};
-export type Room = Footprint & {name:string};
+export type Finish = 'oak'|'tile'|'stone';
+export type Room = Footprint & {name:string,finish?:Finish};
+export const furnishings={sofa:'沙发',bed:'床',table:'餐桌',desk:'书桌',cabinet:'橱柜',island:'中岛',rug:'地毯',plant:'盆栽',chair:'椅子'} as const;
+export type FurnishingKind=keyof typeof furnishings;
+export type Furnishing=Footprint & {kind:FurnishingKind,rotation?:0|90|180|270,height?:number};
+export type Window={a:Point,b:Point,sill:number,height:number};
+export const finishes:Record<Finish,string>={oak:'木地板',tile:'瓷砖',stone:'石材'};
 export type DoorMaterial = 'wood'|'glass'|'metal';
 export type SolidMaterial = Exclude<Material,'door'>;
 export type Door = {open:boolean,material:DoorMaterial,height:number,lintel?:SolidMaterial};
-export type Wall = {a:Point,b:Point,material:Material,door?:Door};
+export type Wall = {a:Point,b:Point,material:Material,door?:Door,thickness?:number};
 export const doorMaterialNames:Record<DoorMaterial,string>={wood:'木门',glass:'玻璃门',metal:'金属门'};
 export const doorOf=(wall:Wall,floorHeight:number):Door=>wall.door??{open:false,material:'wood',height:Math.min(2.05,floorHeight)};
 const doorLosses:Record<DoorMaterial,number[]>={wood:[2,3,4],glass:[2,3,5],metal:[12,18,22]};
@@ -20,13 +26,14 @@ export function cutDoor(wall:Wall,center:number,width:number,floorHeight:number)
   const a=interpolate(wall.a,wall.b,left),b=interpolate(wall.a,wall.b,right);
   return [
     {...wall,b:a},
-    {a,b,material:'door',door:{open:false,material:'wood',height:Math.min(2.05,floorHeight),lintel:wall.material}},
+    {a,b,material:'door',thickness:wall.thickness,door:{open:false,material:'wood',height:Math.min(2.05,floorHeight),lintel:wall.material}},
     {...wall,a:b}
   ];
 }
 export type Slab = 'wood'|'concrete';
-export type Floor = {height:number,rooms:Room[],walls:Wall[]};
-export type UpperFloor = Floor & {name:string,slab:Slab,openings:Footprint[]};
+export type Floor = {height:number,rooms:Room[],walls:Wall[],furniture?:Furnishing[],windows?:Window[]};
+export type Stair = {from:Point,to:Point,width:number,steps?:number};
+export type UpperFloor = Floor & {name:string,slab:Slab,openings:Footprint[],stairs?:Stair[]};
 export type Scene = Floor & {width:number,depth:number,notes:string[],upperFloors?:UpperFloor[]};
 export const levelOf = (p:Point) => p.level ?? 0;
 export const floorsOf = (scene:Scene):Floor[] => [scene,...(scene.upperFloors ?? [])];
@@ -176,12 +183,15 @@ export function parseScene(data:unknown):Scene{
   const title=(name:unknown)=>typeof name==='string'&&name.trim()&&name.length<=50;
   const validateFloor=(f:Floor)=>{
     if(!f||!number(f.height,1.7,8)) throw new Error('楼层高度必须在 1.7 至 8 米之间。');
-    if(!Array.isArray(f.rooms)||!f.rooms.length||f.rooms.length>30||f.rooms.some(r=>!r||!title(r.name)||!rect(r))) throw new Error('房间位置或尺寸无效。');
+    if(!Array.isArray(f.rooms)||!f.rooms.length||f.rooms.length>30||f.rooms.some(r=>!r||!title(r.name)||!rect(r)||(r.finish!==undefined&&!Object.hasOwn(finishes,r.finish)))) throw new Error('房间位置或尺寸无效。');
     if(!Array.isArray(f.walls)||f.walls.length>100||f.walls.some(w=>!w||!point(w.a)||!point(w.b)||!Object.hasOwn(materialNames,w.material)||Math.hypot(w.a.x-w.b.x,w.a.y-w.b.y)<.05)) throw new Error('墙线坐标或墙材无效。');
     for(const wall of f.walls){
+      if(wall.thickness!==undefined&&!number(wall.thickness,.04,.8)) throw new Error('墙体厚度必须在 0.04 至 0.8 米之间。');
       const door=wall.door;
       if(door!==undefined&&(wall.material!=='door'||!door||typeof door.open!=='boolean'||!Object.hasOwn(doorMaterialNames,door.material)||!number(door.height,1.5,f.height)||(door.lintel!==undefined&&!Object.hasOwn(losses,door.lintel)))) throw new Error('门的状态、材质或门高无效。');
     }
+    if(f.furniture!==undefined&&(!Array.isArray(f.furniture)||f.furniture.length>80||f.furniture.some(item=>!item||!rect(item)||!Object.hasOwn(furnishings,item.kind)||(item.rotation!==undefined&&![0,90,180,270].includes(item.rotation))||(item.height!==undefined&&!number(item.height,.015,f.height))))) throw new Error('家具类别、位置或尺寸无效。');
+    if(f.windows!==undefined&&(!Array.isArray(f.windows)||f.windows.length>30||f.windows.some(item=>!item||!point(item.a)||!point(item.b)||Math.hypot(item.a.x-item.b.x,item.a.y-item.b.y)<.15||!number(item.sill,0,f.height)||!number(item.height,.2,f.height)||item.sill+item.height>f.height+.001))) throw new Error('窗户位置、窗台或高度无效。');
   };
   validateFloor(s);
   if(s.upperFloors!==undefined){
@@ -190,6 +200,13 @@ export function parseScene(data:unknown):Scene{
       validateFloor(f);
       if(!title(f.name)||!Object.hasOwn(slabLoss,f.slab)) throw new Error('楼层名称或楼板材料无效。');
       if(!Array.isArray(f.openings)||f.openings.length>12||f.openings.some(r=>!r||!rect(r))) throw new Error('楼板开口的位置或尺寸无效。');
+      if(f.stairs!==undefined){
+        if(!Array.isArray(f.stairs)||f.stairs.length>6) throw new Error('每层最多支持 6 段楼梯。');
+        for(const stair of f.stairs){
+          if(!stair||!point(stair.from)||!point(stair.to)||!number(stair.width,.3,5)||Math.hypot(stair.from.x-stair.to.x,stair.from.y-stair.to.y)<.5) throw new Error('楼梯起终点或宽度无效。');
+          if(stair.steps!==undefined&&(!Number.isInteger(stair.steps)||!number(stair.steps,2,55))) throw new Error('楼梯踏步数量无效。');
+        }
+      }
     }
   }
   if(!Array.isArray(s.notes)||s.notes.length>20||s.notes.some(n=>typeof n!=='string'||n.length>300)) throw new Error('场景说明无效。');

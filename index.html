@@ -55,14 +55,15 @@
   <div class="view-controls"><label id="floor-control" hidden>楼层 <select id="floors" aria-label="选择楼层"></select></label><div id="views" class="views" role="group" aria-label="视图"><button type="button" data-view="building" aria-pressed="true">整栋 3D</button><button type="button" data-view="3d" aria-pressed="false">单层 3D</button><button type="button" data-view="2d" aria-pressed="false">平面</button></div></div></div>
   <div class="viewport" id="viewport"><canvas id="map" aria-label="户型与预测热图"></canvas>
     <div class="map-status"><span id="map-band">5 GHz</span><span id="map-mode">单路由器</span></div>
-    <div class="map-legend"><span>信号强度</span><div class="gradient"></div><div class="legend-scale"><span>−90</span><span>−50 dBm</span></div></div>
+    <div class="map-legend" id="map-legend"><span>信号强度</span><div class="gradient"></div><div class="legend-scale"><span>−90</span><span>−50 dBm</span></div></div>
     <div id="building-controls" class="building-controls"><button type="button" id="rotate-left" aria-label="向左旋转模型">↶</button><button type="button" id="rotate-right" aria-label="向右旋转模型">↷</button></div>
     <div class="map-compass" id="compass" aria-hidden="true"><span>N</span>↑</div>
   </div>
   <div class="viewer-footer">
     <div class="map-controls" id="tools" role="group" aria-label="平面图操作"><button type="button" data-tool="probe" aria-pressed="true">⦿ 测点</button><button type="button" data-tool="main" aria-pressed="false">● 移动路由</button><button type="button" data-tool="relay" aria-pressed="false">◆ 移动节点</button></div>
     <div id="section-controls" class="section-controls">
-      <label><input type="checkbox" id="volume-toggle" checked> 三维信号点云</label>
+      <label><input type="checkbox" id="interior-toggle" checked> 室内模型</label>
+      <label><input type="checkbox" id="volume-toggle"> 三维信号点云</label>
       <label id="weak-filter"><input type="checkbox" id="weak-only"> 只看弱信号</label>
       <label><input type="checkbox" id="section-toggle"> 垂直信号剖面</label>
       <label id="section-slider" hidden>剖面位置 <input type="range" id="section-depth" min="5" max="95" value="55" aria-label="沿进深移动剖面"><output id="section-position" for="section-depth"></output></label>
@@ -75,14 +76,21 @@
   <div class="result-heading"><div><h2 id="result-title"><span class="step">3</span> 选购与摆放</h2><p id="recommendation"></p></div><div class="result-actions"><button type="button" class="quiet" id="optimize">寻找无线节点位置</button><button type="button" class="quiet" id="open-advice">问 Kimi 怎么买</button></div></div>
   <div class="result-grid" id="result-grid"></div>
   <p class="method" id="method"></p>
+  <details class="model-details" id="ray-trace"><summary>用 Sionna RT 做三维射线追踪</summary>
+    <p>导出带米制尺寸、楼板开口、门窗、墙体材料和主路由位置的场景。在已安装 Sionna RT 2.2 的电脑上计算反射、透射与绕射，然后导回各高度的信号样点。</p>
+    <div class="trace-actions"><button type="button" class="quiet" id="rt-export">导出射线追踪场景</button><a class="quiet" href="/run_sionna.py" download="run_sionna.py">下载运行脚本</a><label class="quiet file-label">导入射线追踪结果<input type="file" id="rt-import" accept=".json,application/json"></label></div>
+    <code class="trace-command">python run_sionna.py wifisim-sionna.json --json wifisim-rt-result.json</code>
+    <p id="rt-status" class="notice" role="status"></p>
+  </details>
   <details class="model-details"><summary>这些覆盖数字有多准？</summary><p>当前模型没有经过住房实测验证，没有可靠的通用误差范围。预测考虑空间距离、墙材、门的状态与材质、楼板、挑空和无线回程。它用直线路径估算，无法计算绕射、反射和邻网干扰，也无法预测实际网速。楼板材料和楼梯附近尤其值得现场核对。</p><p>在「发射功率与实测校准」中录入实测 RSSI，分别以同层和跨层点校准。将其他点留作验证，页面会报告验证点的平均绝对误差。</p></details>
 </section>
 </main>
 <dialog id="photo-dialog"><form id="photo-form">
-  <div class="dialog-head"><div><h2>用 Kimi 建立户型</h2><p>上传多角度照片，补充一个已知尺寸，生成可编辑三维草模。多层请按上传顺序注明楼层，并补拍楼梯和挑空。</p></div><button type="button" class="close" data-close="photo-dialog" aria-label="关闭">×</button></div>
+  <div class="dialog-head"><div><h2>用 Kimi 建立户型</h2><p>上传多角度照片并提供已知尺寸，生成带门窗、楼梯和可见家具的3D草模。多层请按上传顺序注明楼层，并补拍楼梯和挑空。</p></div><button type="button" class="close" data-close="photo-dialog" aria-label="关闭">×</button></div>
   <div class="pickers"><label class="quiet file-label">手机拍照<input id="camera" type="file" accept="image/*" capture="environment"></label><label class="quiet file-label">选择照片<input id="photos" type="file" accept="image/*" multiple></label></div>
   <div id="thumbnails" class="thumbnails" aria-live="polite"></div>
-  <label>尺寸和方向备注<textarea id="description" maxlength="1000" rows="3" placeholder="例如：图 1–2 是一楼、图 3 是夹层。客厅宽 4.2 米，夹层为木楼板，楼梯开口在后侧。"></textarea></label>
+  <div class="scale-row"><label>已知实际长度（m）<input id="reference-length" type="number" min=".2" max="100" step="any" placeholder="例如 4.2"></label><label>对应的墙或开口<input id="reference-object" maxlength="120" placeholder="例如照片 1 中两扇窗之间的客厅墙"></label></div>
+  <label>各层和拍摄方向<textarea id="description" maxlength="720" rows="3" placeholder="例如：图 1–2 是一楼、图 3 是夹层。客厅宽 4.2 米，夹层为木楼板，楼梯开口在后侧。"></textarea></label>
   <div class="credential-row"><label>Kimi 开放平台 API Key<input id="api-key" type="password" autocomplete="off" required placeholder="输入 API Key"></label><label>账号地区<select id="region"><option value="cn">中国站</option><option value="global">国际站</option></select></label></div>
   <p class="dialog-note">点击生成后，应用会将所选照片、备注和本次 API 请求转发给 Moonshot。应用不会保存照片或 Key。调用可能产生费用。</p>
   <p id="photo-status" class="notice" role="status"></p>
@@ -92,7 +100,7 @@
   <div class="dialog-head"><div><h2>编辑户型</h2><p>用现场测量核对尺寸，并修正各层的墙、门和楼板。</p></div><button type="button" class="close" data-close="edit-dialog" aria-label="关闭">×</button></div>
   <div class="dimensions"><label>宽度（m）<input type="number" id="width" min="1.5" max="100" step="any" required></label><label>进深（m）<input type="number" id="depth" min="1.5" max="100" step="any" required></label><label>一楼层高（m）<input type="number" id="height" min="1.7" max="8" step="any" required></label></div>
   <div id="wall-editor"></div>
-  <details><summary>编辑房间、墙线和楼板开口 JSON</summary><label class="json-editor">场景坐标，单位为米<textarea id="geometry" rows="12" spellcheck="false"></textarea></label></details>
+  <details><summary>编辑房间、墙线、门窗、楼梯与家具 JSON</summary><label class="json-editor">场景坐标，单位为米<textarea id="geometry" rows="12" spellcheck="false"></textarea></label></details>
   <p id="edit-status" class="notice" role="status"></p>
   <div class="dialog-actions"><button class="primary" type="submit">应用户型</button></div>
 </form></dialog>
