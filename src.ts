@@ -3,6 +3,9 @@ import {examples} from './examples';
 import {buildingCamera} from './camera';
 import {edgesOf,stairTread} from './structure';
 import {rayTracePackage} from './ray-export';
+import {csvHeader,parseMeasurements,sampleMeasurements,fitAndEvaluate,stats,validationReference,parsePredictions,type MetricKey,type Measurement,type EvaluationRow,type Packet} from './validation';
+import {chart,metricNames,modelColors} from './validation-chart';
+import publicBenchmark from './public-baseline.json';
 import {finishColors,roomFinish,furnitureBoxes,partitionWall,type Box,type Panel} from './interior';
 
 function el<T extends HTMLElement=HTMLElement>(id:string){return document.getElementById(id) as T;}
@@ -33,6 +36,11 @@ let sectionHeat: HeatCell[]|undefined;
 type VolumePoint={point:Point,z:number,signal:number};
 let volumeHeat:VolumePoint[]|undefined;
 let traceResult:{sceneId:string,points:VolumePoint[]}|undefined;
+const frequencyDefaults:Record<Band,number>={2.4:2412,5:5180,6:5975};
+let experiment:{sceneId:string,source:string,synthetic:boolean,measurements:Measurement[],frequencyMHz:number,bandwidthMHz:number,rays?:Packet[],method?:unknown}|undefined;
+let evaluated:EvaluationRow[]=[];
+let chartKeys:MetricKey[]=[];
+let evaluationModel:MetricKey='corrected',validationOverlay=false;
 let scores: number[]=[];
 let floorScores:number[][]=[];
 const inside=(p:Point)=>floorsOf(scene)[levelOf(p)]?.rooms.some(r=>contains(r,p));
@@ -356,6 +364,17 @@ function paintBuilding(w:number,h:number){
     map.font='700 11px system-ui';map.textBaseline='bottom';map.textAlign='left';map.fillStyle=interiorView?'#2b4651':'#e4f3f9';
     map.fillText(floorName(scene,level),p.x+3,p.y-4);
   }
+  if(validationOverlay&&experiment){
+    for(const row of evaluated){
+      const predicted=row[evaluationModel];
+      if(row.split!=='holdout'||predicted===undefined||(experiment.rays&&row.ray===undefined)) continue;
+      const difference=predicted-row.measured;
+      const p=project(row.point,elevation[levelOf(row.point)]+row.point.antennaHeight!);
+      map.beginPath();map.arc(p.x,p.y,Math.min(11,4+Math.abs(difference)*.4),0,2*Math.PI);
+      map.fillStyle=difference<0?'#258ada':difference>0?'#e95e3c':'#5d896f';
+      map.fill();map.strokeStyle='#fff';map.lineWidth=1.5;map.stroke();
+    }
+  }
   const mainZ=elevation[levelOf(main)],relayZ=elevation[levelOf(relay)];
   if(mode!=='single'){
     map.setLineDash([5,4]);
@@ -464,6 +483,10 @@ function render(){
     traceResult=undefined;el('rt-status').textContent='场景或主路由设置已变化，现为浏览器快速估算。可重新导出追踪。';
   }
   const whole=view==='building';
+  if(experiment&&experiment.sceneId!==rayTracePackage(scene,main,band,power).sceneId){
+    experiment=undefined;validationOverlay=false;
+    el('validation-status').textContent='户型、门状态、频段或主路由已变化，请为新设置重新加载测点。';
+  }
   canvas.classList.toggle('flat',view==='2d');
   canvas.classList.toggle('orbit',whole);
   const stairCount=(scene.upperFloors??[]).reduce((count,floor)=>count+(floor.stairs?.length??0),0);
@@ -473,7 +496,8 @@ function render(){
   el('weak-filter').hidden=!volumeEnabled;
   el<HTMLInputElement>('weak-only').checked=weakOnly;
   el<HTMLInputElement>('interior-toggle').checked=interiorView;
-  el('map-legend').hidden=whole&&interiorView;
+  el('map-legend').hidden=whole&&(interiorView||validationOverlay);
+  el('residual-legend').hidden=!(whole&&validationOverlay);
   el<HTMLInputElement>('volume-toggle').checked=volumeEnabled;
   el<HTMLInputElement>('section-toggle').checked=sectionEnabled;
   el('section-position').textContent=numberText(scene.depth*sectionPosition)+' m';
@@ -490,6 +514,7 @@ function render(){
   const room=levelOf(probe)===floorLevel?floor.rooms.find(r=>contains(r,probe)):undefined;
   const upstream=backhaul();
   el('point-readout').textContent=(whole?(sectionEnabled?'按接收高度估算 · 虚线标出各层高度':volumeEnabled?(weakOnly?`仅显示低于 ${target} dBm 的三维采样点`:traceResult?'Sionna RT 射线追踪点云 · 拖动旋转':'各点为不同位置和高度的 RSSI · 拖动旋转'):interiorView?'室内模型 · 可切换三维信号点云':'楼层热图对应离地 1.15 m · 拖动旋转'):room?`${room.name}预测 ${db(sample(probe))}`:'点击图上任意房间测点')+(mode==='single'?'':` · 节点在${floorName(scene,levelOf(relay))} · 回程 ${db(upstream)}`);
+  if(whole&&validationOverlay&&experiment) el('point-readout').textContent=(experiment.synthetic?'合成数据 · ':'实测留出点 · ')+metricNames[evaluationModel]+'误差 · 拖动旋转';
   const calibrated=readings[band].filter(r=>!r.validation);
   const validation=readings[band].filter(r=>r.validation);
   const error=(bias:Bias)=>validation.reduce((total,r)=>total+Math.abs(r.signal-estimate(scene,main,r.point,band,power)-signalBias(bias,main,r.point)),0)/validation.length;
@@ -523,8 +548,160 @@ function render(){
   else summary='目前有预计的弱覆盖区域。一个房间补强可先试中继器，多个房间或频繁走动可比较无线 Mesh。';
   el('recommendation').textContent=summary;
   el('method').textContent=`百分比为各层合计达到 ${target} dBm 的预测室内面积。同发射功率与摆位下，中继和 Mesh 的 RSSI 估算相同。节点使用 5 GHz 无线回程，低于 −75 dBm 时模型停用节点。`+(band===6?' 6 GHz 需要路由设备与终端均支持，查看本地频段开放情况。':'');
+  renderValidation();
   draw();
 }
+function renderPublicBenchmark(){
+  const cards=Object.entries(publicBenchmark.models).map(([id,value])=>{
+    const box=document.createElement('article');box.className='metric-card';
+    const title=document.createElement('strong');title.textContent=id==='fixed_exponent'?'固定距离指数 n = 3':'从训练摆位拟合距离指数';
+    const metric=document.createElement('b');metric.textContent=`${value.mae.toFixed(2)} dB`;
+    const description=document.createElement('span');description.textContent=`MAE · ${value.n} 个实测点 · RMSE ${value.rmse.toFixed(2)} dB`;
+    box.append(title,metric,description);return box;
+  });
+  el('public-metrics').replaceChildren(...cards);
+  const limit=Math.ceil(Math.max(...publicBenchmark.folds.map(item=>item.fixed_exponent)));
+  el('public-folds').replaceChildren(...publicBenchmark.folds.map(item=>{
+    const row=document.createElement('div');
+    const text=document.createElement('span');text.textContent='AP '+item.ap_id;
+    const track=document.createElement('span');track.className='public-track';
+    const bar=document.createElement('i');bar.style.width=`${item.fixed_exponent*100/limit}%`;track.append(bar);
+    const value=document.createElement('span');value.textContent=item.fixed_exponent.toFixed(2)+' dB';
+    row.append(text,track,value);return row;
+  }));
+}
+renderPublicBenchmark();
+
+function renderValidation(){
+  const frame=el('validation-body'),source=el('validation-source');
+  frame.hidden=!experiment;
+  source.classList.toggle('validation-source-synthetic',Boolean(experiment?.synthetic));
+  if(!experiment){source.textContent='尚无实测数据';evaluated=[];return;}
+  const dataset=experiment;
+  evaluated=fitAndEvaluate(dataset.measurements,scene,main,band,power,dataset.rays,dataset.frequencyMHz);
+  const holdout=evaluated.filter(row=>row.split==='holdout');
+  const common=dataset.rays?holdout.filter(row=>row.ray!==undefined):holdout;
+  const calibration=evaluated.length-holdout.length;
+  source.textContent=(dataset.synthetic?'合成演示 · 非实测':'实测 CSV')+` · ${calibration} 校准 / ${holdout.length} 留出`;
+  const models:MetricKey[]=dataset.rays?['baseline','corrected','ray','rayCorrected']:['baseline','corrected'];
+  chartKeys=dataset.rays?['corrected','rayCorrected']:['corrected'];
+  el('plot-legend').replaceChildren(...chartKeys.map(key=>{
+    const caption=document.createElement('span'),dot=document.createElement('i');
+    dot.style.backgroundColor=modelColors[key];caption.append(dot,metricNames[key]);
+    return caption;
+  }));
+  const number=(v:number|null)=>v===null?'—':v.toFixed(1);
+  el('validation-metrics').replaceChildren(...models.map(key=>{
+    const metric=stats(common,key,target);
+    const box=document.createElement('article');box.className='metric-card';
+    const heading=document.createElement('strong');heading.textContent=metricNames[key];heading.style.color=modelColors[key];
+    const value=document.createElement('b');value.textContent=number(metric.mae);
+    const suffix=document.createElement('small');suffix.textContent=' dB MAE';value.append(suffix);
+    const row=document.createElement('span');row.textContent=`RMSE ${number(metric.rmse)} dB · 偏差 ${number(metric.bias)} dB`;
+    const coverage=document.createElement('span');coverage.textContent=metric.n?`${metric.n}/${holdout.length} 个留出点 · 门槛误判 ${metric.misses} 点`:`0/${holdout.length} 个留出点可评分`;
+    box.append(heading,value,row,coverage);return box;
+  }));
+  const selector=el<HTMLSelectElement>('validation-model');
+  if(!models.includes(evaluationModel)) evaluationModel='corrected';
+  selector.replaceChildren(...models.map(key=>new Option(metricNames[key],key,false,key===evaluationModel)));
+  const ranked=common.filter(row=>row[evaluationModel]!==undefined).sort((a,b)=>Math.abs(b[evaluationModel]!-b.measured)-Math.abs(a[evaluationModel]!-a.measured)).slice(0,7);
+  const table=document.createElement('table');
+  const headers=table.createTHead().insertRow();
+  for(const label of ['测点','参考','预测','误差']){
+    const th=document.createElement('th');th.scope='col';th.textContent=label;headers.append(th);
+  }
+  const body=table.createTBody();
+  for(const row of ranked){
+    const line=body.insertRow(),level=levelOf(row.point),pred=row[evaluationModel]!;
+    for(const label of [`#${row.index+1} · ${floorName(scene,level)} · ${row.point.antennaHeight} m`,number(row.measured),number(pred),number(pred-row.measured)]){
+      line.insertCell().textContent=label;
+    }
+  }
+  if(!ranked.length) body.insertRow().insertCell().textContent='当前模型没有可评分的留出预测。';
+  el('validation-points').replaceChildren(table);
+  chart(el<HTMLCanvasElement>('validation-plot'),common,chartKeys);
+}
+function installMeasurements(csv:string,source:string,synthetic:boolean){
+  const measurements=parseMeasurements(csv,scene);
+  const {sceneId}=rayTracePackage(scene,main,band,power);
+  experiment={source,synthetic,measurements,sceneId,frequencyMHz:frequencyDefaults[band],bandwidthMHz:20};
+  el<HTMLInputElement>('validation-frequency').value=String(experiment.frequencyMHz);
+  el<HTMLSelectElement>('validation-bandwidth').value='20';
+  validationOverlay=false;evaluationModel='corrected';
+  el('validation-status').textContent=synthetic?'合成参考值由快速模型加上已知扰动产生，只用来演示评测流程。':'已装载 CSV。请核对发射位置、中心频率、带宽和现场状态。';
+  render();
+}
+function validationInput(){
+  if(!experiment) throw new Error('请先准备测点。');
+  const pkg=rayTracePackage(scene,main,band,power);
+  return {...pkg,validation:validationReference(pkg.sceneId,experiment.measurements,experiment.frequencyMHz,experiment.bandwidthMHz,scene)};
+}
+function loadEvaluationFile(id:string,apply:(file:File)=>Promise<void>){
+  el<HTMLInputElement>(id).addEventListener('change',async event=>{
+    const field=event.currentTarget as HTMLInputElement,file=field.files?.[0];
+    field.value='';
+    if(!file) return;
+    try{
+      if(file.size>3*1024*1024) throw new Error('评测文件须小于 3 MB。');
+      await apply(file);
+    }catch(error){el('validation-status').textContent=error instanceof Error?error.message:'无法读入评测文件。';}
+  });
+}
+loadEvaluationFile('validation-data',async file=>installMeasurements(await file.text(),file.name,false));
+loadEvaluationFile('validation-rays',async file=>{
+  const text=await file.text(),pkg=validationInput(),data=JSON.parse(text);
+  experiment!.rays=parsePredictions(data,{sceneId:pkg.sceneId,id:pkg.validation.id,count:pkg.validation.points.length});
+  experiment!.method=data.method;
+  const n=experiment!.rays.filter(item=>item.value!==null).length;
+  el('validation-status').textContent=`已导入 ${n}/${pkg.validation.points.length} 个有效追踪预测。两种模型使用相同的可比留出点评分。`;
+  render();
+});
+el('validation-demo').addEventListener('click',()=>{
+  try{installMeasurements(sampleMeasurements(scene,main,band,power),'合成演示',true);}
+  catch(error){el('validation-status').textContent=error instanceof Error?error.message:'此户型没有足够的演示测点。';}
+});
+el('validation-template').addEventListener('click',()=>{
+  saveFile(csvHeader+'\n1,1.0,1.0,1.15,-48,calibration\n1,2.0,1.0,1.15,-52,holdout\n1,1.0,2.0,1.15,-55,holdout\n','wifisim-measurement-template.csv','text/csv');
+});
+for(const id of ['validation-frequency','validation-bandwidth']){
+  el(id).addEventListener('change',()=>{
+    if(!experiment) return;
+    const frequency=el<HTMLInputElement>('validation-frequency');
+    const bandwidth=el<HTMLSelectElement>('validation-bandwidth');
+    const f=frequency.valueAsNumber,b=Number(bandwidth.value);
+    const [min,max]=band===2.4?[2400,2500]:band===5?[4900,5925]:[5925,7125];
+    if(!Number.isFinite(f)||f-b/2<min||f+b/2>max){
+      frequency.value=String(experiment.frequencyMHz);bandwidth.value=String(experiment.bandwidthMHz);
+      el('validation-status').textContent='信道中心与带宽须落在当前频段内。';return;
+    }
+    experiment.frequencyMHz=f;experiment.bandwidthMHz=b;
+    experiment.rays=undefined;experiment.method=undefined;
+    el('validation-status').textContent='信道设置已更新。可重新导出并计算 Sionna 测点预测。';
+    render();
+  });
+}
+el('validation-export').addEventListener('click',()=>saveJson(validationInput(),'wifisim-validation.json'));
+el('validation-report').addEventListener('click',()=>{
+  if(!experiment) return;
+  const pkg=validationInput(),holdout=evaluated.filter(row=>row.split==='holdout');
+  const common=experiment.rays?holdout.filter(row=>row.ray!==undefined):holdout;
+  const keys:MetricKey[]=['baseline','corrected','ray','rayCorrected'];
+  saveJson({format:'wifisim-validation-report-v1',source:experiment.source,synthetic:experiment.synthetic,
+    sceneId:pkg.sceneId,evaluationId:pkg.validation.id,assumptions:pkg.assumptions,transmitter:pkg.transmitter,
+    frequencyMHz:experiment.frequencyMHz,bandwidthMHz:experiment.bandwidthMHz,target,method:experiment.method,
+    holdoutCount:holdout.length,comparableCount:common.length,
+    metrics:Object.fromEntries(keys.map(key=>[key,stats(common,key,target)])),points:evaluated},'wifisim-validation-report.json');
+});
+el<HTMLSelectElement>('validation-model').addEventListener('change',event=>{evaluationModel=(event.currentTarget as HTMLSelectElement).value as MetricKey;render();});
+el('validation-map').addEventListener('click',()=>{
+  if(!experiment) return;
+  validationOverlay=true;view='building';interiorView=true;volumeEnabled=false;sectionEnabled=false;render();
+  el('viewport').scrollIntoView({block:'center'});
+});
+new ResizeObserver(()=>{
+  if(experiment) chart(el<HTMLCanvasElement>('validation-plot'),evaluated.filter(row=>row.split==='holdout'&&(!experiment?.rays||row.ray!==undefined)),chartKeys);
+}).observe(el('validation-plot'));
+
 function renderDoors(){
   const container=el('door-list');
   const rows:HTMLElement[]=[];
@@ -617,16 +794,16 @@ canvas.addEventListener('pointermove',event=>{
 canvas.addEventListener('lostpointercapture',()=>{drag=undefined;});
 el<HTMLInputElement>('section-toggle').addEventListener('change',event=>{
   sectionEnabled=(event.currentTarget as HTMLInputElement).checked;
-  if(sectionEnabled){volumeEnabled=false;interiorView=false;}
+  if(sectionEnabled){volumeEnabled=false;interiorView=false;validationOverlay=false;}
   render();
 });
 el<HTMLInputElement>('volume-toggle').addEventListener('change',event=>{
   volumeEnabled=(event.currentTarget as HTMLInputElement).checked;
-  if(volumeEnabled){sectionEnabled=false;interiorView=false;}
+  if(volumeEnabled){sectionEnabled=false;interiorView=false;validationOverlay=false;}
   render();
 });
 el<HTMLInputElement>('interior-toggle').addEventListener('change',event=>{
-  interiorView=(event.currentTarget as HTMLInputElement).checked;
+  interiorView=(event.currentTarget as HTMLInputElement).checked;validationOverlay=false;
   if(interiorView){sectionEnabled=false;volumeEnabled=false;}
   render();
 });
@@ -693,10 +870,11 @@ importer.addEventListener('change',async()=>{
   try{if(file.size>1024*1024) throw new Error('户型文件须小于 1 MB。');setScene(parseScene(JSON.parse(await file.text())),'导入户型');}
   catch(error){el('notice').textContent=error instanceof Error?error.message:'无法读取户型。';}
 });
-function saveJson(data:unknown,name:string){
-  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+function saveFile(content:string,name:string,type:string){
+  const url=URL.createObjectURL(new Blob([content],{type}));
   const link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
 }
+function saveJson(data:unknown,name:string){saveFile(JSON.stringify(data,null,2),name,'application/json');}
 el('export').addEventListener('click',()=>saveJson(scene,'wifisim-scene.json'));
 el('rt-export').addEventListener('click',()=>{
   saveJson(rayTracePackage(scene,main,band,power),'wifisim-sionna.json');

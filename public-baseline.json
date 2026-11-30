@@ -1,0 +1,67 @@
+{
+  "dataset": "10.5281/zenodo.20411480",
+  "subset": "Empty office at 2.4 GHz",
+  "protocol": "Leave one full AP placement out; fit using only other placements. No RSSI interpolation.",
+  "models": {
+    "fixed_exponent": {
+      "mae": 6.857,
+      "rmse": 8.484,
+      "n": 424
+    },
+    "fitted_exponent": {
+      "mae": 6.903,
+      "rmse": 8.438,
+      "n": 424
+    }
+  },
+  "folds": [
+    {
+      "ap_id": 1,
+      "n": 53,
+      "fixed_exponent": 7.946,
+      "fitted_exponent": 7.801
+    },
+    {
+      "ap_id": 3,
+      "n": 53,
+      "fixed_exponent": 5.978,
+      "fitted_exponent": 5.721
+    },
+    {
+      "ap_id": 5,
+      "n": 53,
+      "fixed_exponent": 6.288,
+      "fitted_exponent": 6.354
+    },
+    {
+      "ap_id": 12,
+      "n": 53,
+      "fixed_exponent": 6.756,
+      "fitted_exponent": 6.641
+    },
+    {
+      "ap_id": 18,
+      "n": 53,
+      "fixed_exponent": 5.585,
+      "fitted_exponent": 5.893
+    },
+    {
+      "ap_id": 25,
+      "n": 53,
+      "fixed_exponent": 7.947,
+      "fitted_exponent": 7.929
+    },
+    {
+      "ap_id": 26,
+      "n": 53,
+      "fixed_exponent": 8.585,
+      "fitted_exponent": 8.818
+    },
+    {
+      "ap_id": 30,
+      "n": 53,
+      "fixed_exponent": 5.775,
+      "fitted_exponent": 6.067
+    }
+  ]
+}

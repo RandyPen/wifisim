@@ -32,9 +32,47 @@ def to_mitsuba(meshes, directory):
     return location
 
 
+def exact_predictions(scene, content, output, samples):
+    import mitsuba as mi
+    import numpy as np
+    from sionna.rt import PathSolver, PlanarArray, Receiver
+
+    validation = content["validation"]
+    scene.frequency = validation["frequencyMHz"] * 1e6
+    scene.rx_array = PlanarArray(num_rows=1, num_cols=1, pattern="iso", polarization="V")
+    points = validation["points"]
+    predictions = []
+    solver = PathSolver(deterministic=True)
+    bandwidth = validation["bandwidthMHz"] * 1e6
+    # Average equivalent received power over the center of 64 equal frequency bins.
+    frequencies = mi.Float((np.arange(64) + 0.5 - 32) * (bandwidth / 64))
+    for start in range(0, len(points), 100):
+        batch = points[start:start + 100]
+        for item in batch:
+            scene.add(Receiver(name=f"measurement_{item['index']}", position=item["position"]))
+        paths = solver(scene, max_depth=4, samples_per_src=samples, los=True,
+                       specular_reflection=True, diffuse_reflection=False,
+                       refraction=True, diffraction=True, seed=42)
+        response = paths.cfr(frequencies, normalize=False, out_type="numpy")
+        gain = np.mean(np.abs(response.reshape(len(batch), -1)) ** 2, axis=1)
+        for item, value in zip(batch, gain, strict=True):
+            rss = float(content["transmitter"]["powerDbm"] + 10 * np.log10(value)) if value > 0 else None
+            predictions.append({"index": item["index"], "value": rss})
+            scene.remove(f"measurement_{item['index']}")
+    result = {"format": "wifisim-validation-predictions-v1",
+              "sceneId": content["sceneId"], "evaluationId": validation["id"],
+              "method": {"solver": "Sionna RT 2.2 PathSolver", "samples": samples,
+                         "depth": 4, "seed": 42, "frequencyMHz": validation["frequencyMHz"],
+                         "bandwidthMHz": validation["bandwidthMHz"], "frequencyBins": 64},
+              "predictions": predictions}
+    output.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"Wrote {output} ({len(predictions)} exact measurement positions)")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scene", type=Path, help="WiFiSim Sionna RT JSON")
+    parser.add_argument("--verify", type=Path, help="write exact measurement-position predictions; skip grid maps")
     parser.add_argument("--out", type=Path, default=Path("wifisim-rt-rss.csv"))
     parser.add_argument("--json", type=Path, help="optional 3D result to import back into WiFiSim")
     parser.add_argument("--heights", type=float, nargs="+", default=[0.55, 1.15, 1.8])
@@ -44,6 +82,8 @@ def main():
     content = json.loads(args.scene.read_text(encoding="utf-8"))
     if content.get("format") != "wifisim-sionna-v1" or content.get("lengthUnit") != "m":
         parser.error("Expected a WiFiSim Sionna RT export in metres.")
+    if args.verify and "validation" not in content:
+        parser.error("Export a validation bundle containing measurement coordinates.")
     if args.samples < 100 or args.step <= 0 or any(z <= 0 for z in args.heights):
         parser.error("Use at least 100 samples, a positive grid step, and positive heights.")
     import numpy as np
@@ -55,6 +95,9 @@ def main():
         scene.tx_array = PlanarArray(num_rows=1, num_cols=1, pattern="iso", polarization="V")
         ap = content["transmitter"]
         scene.add(Transmitter(name="main_router", position=ap["position"], power_dbm=ap["powerDbm"]))
+        if args.verify:
+            exact_predictions(scene, content, args.verify, args.samples)
+            return
         trace = RadioMapSolver()
         width, depth = content["bounds"]
         with args.out.open("w", newline="", encoding="utf-8") as output:

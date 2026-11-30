@@ -57,6 +57,7 @@
     <div class="map-status"><span id="map-band">5 GHz</span><span id="map-mode">单路由器</span></div>
     <div class="map-legend" id="map-legend"><span>信号强度</span><div class="gradient"></div><div class="legend-scale"><span>−90</span><span>−50 dBm</span></div></div>
     <div id="building-controls" class="building-controls"><button type="button" id="rotate-left" aria-label="向左旋转模型">↶</button><button type="button" id="rotate-right" aria-label="向右旋转模型">↷</button></div>
+    <div id="residual-legend" class="map-legend residual-legend" hidden><span>预测减参考</span><div><i></i> 低估　<i></i> 高估</div><span>点越大，偏差越大</span></div>
     <div class="map-compass" id="compass" aria-hidden="true"><span>N</span>↑</div>
   </div>
   <div class="viewer-footer">
@@ -83,6 +84,40 @@
     <p id="rt-status" class="notice" role="status"></p>
   </details>
   <details class="model-details"><summary>这些覆盖数字有多准？</summary><p>当前模型没有经过住房实测验证，没有可靠的通用误差范围。预测考虑空间距离、墙材、门的状态与材质、楼板、挑空和无线回程。它用直线路径估算，无法计算绕射、反射和邻网干扰，也无法预测实际网速。楼板材料和楼梯附近尤其值得现场核对。</p><p>在「发射功率与实测校准」中录入实测 RSSI，分别以同层和跨层点校准。将其他点留作验证，页面会报告验证点的平均绝对误差。</p></details>
+</section>
+<section class="panel experiment" aria-labelledby="experiment-title">
+  <div class="experiment-head">
+    <div><h2 id="experiment-title"><span class="step">4</span> 科学验证</h2><p>先校准，再用独立实测点验证。用同一组坐标比较传播模型。</p></div>
+    <span id="validation-source" class="source">尚无实测数据</span>
+  </div>
+  <div class="experiment-controls">
+    <label class="quiet file-label">导入实测 CSV<input type="file" id="validation-data" accept=".csv,text/csv"></label>
+    <button type="button" class="quiet" id="validation-template">CSV 模板</button>
+    <button type="button" class="quiet" id="validation-demo">加载合成演示</button>
+  </div>
+  <div id="validation-body" hidden>
+    <div class="experiment-config">
+      <label>信道中心 <input id="validation-frequency" type="number" min="2400" max="7125" step="any" value="5180"> MHz</label>
+      <label>信道带宽 <select id="validation-bandwidth"><option>20</option><option>40</option><option>80</option><option>160</option><option>320</option></select> MHz</label>
+      <button type="button" class="quiet" id="validation-export">导出测点与追踪场景</button>
+      <label class="quiet file-label">导入 Sionna 测点预测<input type="file" id="validation-rays" accept=".json,application/json"></label>
+      <button type="button" class="quiet" id="validation-report">导出验证报告</button>
+    </div>
+    <p class="validation-how">使用同一台终端、固定主路由、频段、带宽和门的状态。导出文件只包含场景和坐标。用 <code>python run_sionna.py wifisim-validation.json --verify wifisim-validation-predictions.json</code> 计算后导回站点。</p>
+    <div id="validation-metrics" class="validation-metrics"></div>
+    <div class="validation-plots">
+      <div class="validation-chart"><h3>参考与预测</h3><p>点越靠近对角线，预测越接近参考值。</p><div id="plot-legend" class="plot-legend"></div><canvas id="validation-plot" aria-label="横轴为参考 RSSI，纵轴为预测 RSSI 的留出测点散点图"></canvas></div>
+      <div class="validation-chart validation-points"><h3>误差最大的留出点</h3><p>误差 = 预测 − 参考。正值表示高估信号。</p><div id="validation-points"></div></div>
+    </div>
+    <div class="experiment-controls"><button type="button" class="quiet" id="validation-map">在三维模型看误差</button><label>用于误差图的模型 <select id="validation-model"><option value="corrected">校准后快速模型</option><option value="baseline">快速模型</option></select></label></div>
+  </div>
+  <p id="validation-status" class="notice" role="status"></p>
+  <details class="model-details" id="public-benchmark"><summary>查看公开实测基准</summary>
+    <p>2.4 GHz 空置办公室。每次留出一个完整 AP 摆位，用其余摆位拟合距离衰减基线。该结果用于说明距离基线的误差范围，住宅与射线追踪需用对应数据验证。</p>
+    <div id="public-metrics" class="validation-metrics"></div>
+    <div id="public-folds" class="public-folds" aria-label="各 AP 摆位的留出平均绝对误差"></div>
+    <div class="trace-actions"><a class="quiet" href="https://zenodo.org/records/20411480" target="_blank" rel="noopener noreferrer">数据来源</a><a class="quiet" href="/benchmark_public.py" download="benchmark_public.py">下载复跑脚本</a></div>
+  </details>
 </section>
 </main>
 <dialog id="photo-dialog"><form id="photo-form">

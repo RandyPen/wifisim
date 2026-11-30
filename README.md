@@ -40,3 +40,22 @@ python run_sionna.py wifisim-sionna.json --json wifisim-rt-result.json
 ```
 
 脚本对每一层按默认 0.55、1.15 和 1.8 米接收高度做追踪，并输出 RSS CSV。网站可以导入对应的 JSON，显示主路由的三维追踪点云。它用场景标识核对几何、频段、位置和功率。网页的回程和覆盖面积对比继续用快速估算。射线追踪场景将建筑面和门窗赋予 ITU 材料与厚度，外墙及顶板参数为假设，装饰家具、踏步和栏杆用于展示。
+
+## 科学验证
+
+在「科学验证」导入含 `floor,x_m,y_m,height_m,rssi_dbm,split` 的 CSV。楼层从 1 开始，高度以本层地板为基准。固定 AP、信道、带宽、终端、门状态与发射功率。每个测点可先取多次读数的中位数，再事先分为 `calibration` 与 `holdout`。当前报告验证固定摆位的空间预测。若要证明推荐能泛化到新摆位，另测完整的 AP 摆位做留出对照。
+
+导出评测场景后运行：
+
+```sh
+python run_sionna.py wifisim-validation.json --verify wifisim-validation-predictions.json
+```
+
+此模式用 Sionna RT PathSolver 在原始 XYZ 点追踪，在填写的信道带宽上按 64 个频点平均线性接收功率。导出包只有环境和接收坐标，预测程序看不到实测值和校准/留出标签。导回预测后，各求解器分别在同一批可比较校准点拟合常数偏差，在同一批有预测的留出点报告 MAE、RMSE、方向偏差和门槛误判，同时显示分母。可下载含输入配置、预测与测量的 JSON 报告。
+
+公开实测基准使用 Milosheski 等人的 [室内 RSSI 数据](https://zenodo.org/records/20411480)。从空置办公室的 8 个 AP 位置做逐摆位留出。固定距离指数 (n=3) 的留出 MAE 为 6.86 dB，端到端住宅模型需另外使用配准场景与真实测点验证。可下载原始 `pcd_rssi_toolbox.zip` 并复跑：
+
+```sh
+pip install h5py
+python benchmark_public.py pcd_rssi_toolbox.zip --out public-baseline.json
+```

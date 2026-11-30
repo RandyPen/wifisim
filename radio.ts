@@ -81,14 +81,14 @@ export function verticalDistance(scene:Scene,from:Point,to:Point){
   const z=elevations(scene);
   return Math.hypot(from.x-to.x,from.y-to.y,z[levelOf(from)]-z[levelOf(to)]);
 }
-export function estimate(scene:Scene,from:Point,to:Point,band:Band,power=20){
+export function estimate(scene:Scene,from:Point,to:Point,band:Band,power=20,frequencyGHz=band as number){
   const index=bandIndex(band);
   const fromLevel=levelOf(from),toLevel=levelOf(to);
   const z=elevations(scene);
   const fromHeight=z[fromLevel]+(from.antennaHeight??1.3),toHeight=z[toLevel]+(to.antennaHeight??1.15);
   const dz=toHeight-fromHeight;
   const meters=Math.max(1,Math.hypot(from.x-to.x,from.y-to.y,dz));
-  let result=power-(32.44+20*Math.log10(band))-30*Math.log10(meters);
+  let result=power-(32.44+20*Math.log10(frequencyGHz))-30*Math.log10(meters);
   const low=Math.min(fromLevel,toLevel),high=Math.max(fromLevel,toLevel);
   for(let level=low;level<=high;level++){
     const t0=fromLevel===toLevel?0:(z[level]-fromHeight)/dz;
