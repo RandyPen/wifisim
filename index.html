@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="从住房照片到三维户型、WiFi 覆盖和组网方案。">
+<title>WiFiSim · 家庭 WiFi 规划</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><div class="header-inner">
+  <a class="brand" href="/" aria-label="WiFiSim 首页"><span class="brand-mark" aria-hidden="true">◔</span> WiFi<span>Sim</span></a>
+  <span class="header-note">家庭网络规划</span>
+  <button class="quiet header-export" id="export" type="button">导出户型</button>
+</div></header>
+<main>
+<section class="intro"><div><h1>你家的 WiFi，先模拟再买</h1><p>用住房照片建立三维户型，找到信号盲区，比较路由器、中继器和 Mesh。</p></div><span id="source" class="source"><i></i> 示例户型</span></section>
+<div class="workspace">
+<aside class="controls" aria-label="规划设置">
+  <section class="panel setup">
+    <h2><span class="step">1</span> 户型与照片</h2>
+    <div class="photo-action">
+      <div class="photo-icon" aria-hidden="true">▧</div>
+      <strong>从照片建立户型</strong><span>室内多角度照片，或一张带尺寸的户型图</span>
+      <button type="button" class="primary" id="openPhoto">拍照或上传</button>
+    </div>
+    <div class="side-actions"><button type="button" class="quiet" id="edit">编辑户型</button><button type="button" class="quiet" id="load">导入 JSON</button><button type="button" class="quiet" id="reset">重置示例</button></div>
+    <input id="import" type="file" accept=".json,application/json" hidden>
+    <p id="notice" class="notice" role="status"></p>
+  </section>
+  <section class="panel settings">
+    <h2><span class="step">2</span> WiFi 仿真</h2>
+    <div class="field-label">模拟频段</div>
+    <div class="segments" id="bands" role="group" aria-label="模拟频段">
+      <button type="button" data-band="2.4" aria-pressed="false">2.4 GHz</button><button type="button" data-band="5" aria-pressed="true">5 GHz</button><button type="button" data-band="6" aria-pressed="false">6 GHz</button>
+    </div>
+    <div class="field-label">组网方案</div>
+    <div id="modes" class="mode-list">
+      <button type="button" data-mode="single" aria-pressed="true"><span class="mode-icon">◉</span><span>单路由器</span><i></i></button>
+      <button type="button" data-mode="repeater" aria-pressed="false"><span class="mode-icon">◧</span><span>路由器 + 中继器</span><i></i></button>
+      <button type="button" data-mode="mesh" aria-pressed="false"><span class="mode-icon">◇</span><span>双节点无线 Mesh</span><i></i></button>
+    </div>
+    <details><summary>发射功率与实测校准</summary><div class="advanced">
+      <label>发射功率 <input id="power" type="number" min="0" max="30" value="20" aria-label="发射功率"> dBm</label>
+      <label>目标信号 <input id="target" type="number" min="-90" max="-40" value="-67" aria-label="目标信号"> dBm</label>
+      <label>当前位置实测 <input id="measurement" type="number" min="-110" max="-15" placeholder="−65" aria-label="当前位置实测 RSSI"> dBm</label>
+      <button type="button" class="quiet" id="calibrate">校准所选频段</button><span id="cal-status"></span>
+    </div></details>
+  </section>
+</aside>
+<section class="viewer" aria-label="户型仿真">
+  <div class="viewer-toolbar"><div><h2>覆盖工作台</h2><span id="scene-meta"></span></div>
+  <div id="views" class="views" role="group" aria-label="视图"><button type="button" data-view="3d" aria-pressed="true">三维</button><button type="button" data-view="2d" aria-pressed="false">平面</button></div></div>
+  <div class="viewport" id="viewport"><canvas id="map" aria-label="户型与预测热图"></canvas>
+    <div class="map-status"><span id="map-band">5 GHz</span><span id="map-mode">单路由器</span></div>
+    <div class="map-legend"><span>信号强度</span><div class="gradient"></div><div class="legend-scale"><span>−90</span><span>−50 dBm</span></div></div>
+    <div class="map-compass" aria-hidden="true"><span>N</span>↑</div>
+  </div>
+  <div class="viewer-footer">
+    <div class="map-controls" id="tools" role="group" aria-label="平面图操作"><button type="button" data-tool="probe" aria-pressed="true">⦿ 测点</button><button type="button" data-tool="main" aria-pressed="false">● 移动路由</button><button type="button" data-tool="relay" aria-pressed="false">◆ 移动节点</button></div>
+    <div id="point-readout" aria-live="polite"></div>
+  </div>
+</section>
+</div>
+<section class="panel results" aria-labelledby="result-title">
+  <div class="result-heading"><div><h2 id="result-title"><span class="step">3</span> 选购与摆放</h2><p id="recommendation"></p></div><div class="result-actions"><button type="button" class="quiet" id="optimize">寻找无线节点位置</button><button type="button" class="quiet" id="open-advice">问 Kimi 怎么买</button></div></div>
+  <div class="result-grid" id="result-grid"></div>
+  <p class="method" id="method">预测根据距离、墙材和无线回程估算。实际速度还受邻网干扰、设备和宽带影响。</p>
+</section>
+</main>
+<dialog id="photo-dialog"><form id="photo-form">
+  <div class="dialog-head"><div><h2>用 Kimi 建立户型</h2><p>上传多角度照片，补充一个已知尺寸，生成单层可编辑三维草模。</p></div><button type="button" class="close" data-close="photo-dialog" aria-label="关闭">×</button></div>
+  <div class="pickers"><label class="quiet file-label">手机拍照<input id="camera" type="file" accept="image/*" capture="environment"></label><label class="quiet file-label">选择照片<input id="photos" type="file" accept="image/*" multiple></label></div>
+  <div id="thumbnails" class="thumbnails" aria-live="polite"></div>
+  <label>尺寸和方向备注<textarea id="description" maxlength="1000" rows="3" placeholder="例如：客厅宽 4.2 米，从玄关进来左手边是书房。"></textarea></label>
+  <div class="credential-row"><label>Kimi 开放平台 API Key<input id="api-key" type="password" autocomplete="off" required placeholder="输入 API Key"></label><label>账号地区<select id="region"><option value="cn">中国站</option><option value="global">国际站</option></select></label></div>
+  <p class="dialog-note">点击生成后，应用会将所选照片、备注和本次 API 请求转发给 Moonshot。应用不会保存照片或 Key。调用可能产生费用。</p>
+  <p id="photo-status" class="notice" role="status"></p>
+  <div class="dialog-actions"><button type="submit" class="primary" id="generate">用 Kimi 生成</button></div>
+</form></dialog>
+<dialog id="edit-dialog"><form id="edit-form">
+  <div class="dialog-head"><div><h2>编辑户型</h2><p>用现场测量核对尺寸，并修正模型中的房间和墙材。</p></div><button type="button" class="close" data-close="edit-dialog" aria-label="关闭">×</button></div>
+  <div class="dimensions"><label>宽度（m）<input type="number" id="width" min="1.5" max="100" step="any" required></label><label>进深（m）<input type="number" id="depth" min="1.5" max="100" step="any" required></label><label>层高（m）<input type="number" id="height" min="1.7" max="6" step="any" required></label></div>
+  <div id="wall-editor"></div>
+  <details><summary>编辑房间和墙线 JSON</summary><label class="json-editor">场景坐标，单位为米<textarea id="geometry" rows="12" spellcheck="false"></textarea></label></details>
+  <p id="edit-status" class="notice" role="status"></p>
+  <div class="dialog-actions"><button class="primary" type="submit">应用户型</button></div>
+</form></dialog>
+<dialog id="advice-dialog"><form id="advice-form">
+  <div class="dialog-head"><div><h2>问 Kimi 怎么买</h2><p>按当前仿真结果和你的预算，生成采购规格与摆放建议。</p></div><button type="button" class="close" data-close="advice-dialog" aria-label="关闭">×</button></div>
+  <label>预算与使用需求<textarea id="needs" maxlength="1000" rows="3" placeholder="例如：预算新台币 4,000 元、书房要开视讯、不方便走网线。"></textarea></label>
+  <div class="credential-row"><label>Kimi 开放平台 API Key<input id="advice-key" type="password" autocomplete="off" required placeholder="输入 API Key"></label><label>账号地区<select id="advice-region"><option value="cn">中国站</option><option value="global">国际站</option></select></label></div>
+  <p class="dialog-note">生成时只发送当前频段的仿真摘要与你填写的需求。调用可能产生费用。</p>
+  <p id="advice-status" class="notice" role="status"></p>
+  <p id="advice-text" class="advice-text" aria-live="polite" hidden></p>
+  <div class="dialog-actions"><button type="submit" class="primary" id="ask-kimi">生成选购建议</button></div>
+</form></dialog>
+<script type="module" src="/app.js"></script>
+</body></html>

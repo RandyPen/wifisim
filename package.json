@@ -1,0 +1,1 @@
+{"name":"wifisim","private":true,"type":"module","scripts":{"build":"bun run build.ts","dev":"bun run build.ts && bun run serve.ts","test":"bun test"}}
