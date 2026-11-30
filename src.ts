@@ -1,5 +1,6 @@
-import {parseScene,materialNames,estimate,received,coverageByFloor,totalCoverage,placeRelay,floorsOf,floorName,levelOf,contains,signalBias,neutralBias,correction,type Bias,type Reading,type Footprint,type Scene,type Point,type Band,type Mode,type Material} from './radio';
+import {parseScene,materialNames,estimate,received,coverageByFloor,totalCoverage,placeRelay,floorsOf,floorName,levelOf,contains,elevations,signalBias,neutralBias,correction,type Bias,type Reading,type Footprint,type Scene,type Point,type Band,type Mode,type Material} from './radio';
 import {examples} from './examples';
+import {buildingCamera} from './camera';
 
 function el<T extends HTMLElement=HTMLElement>(id:string){return document.getElementById(id) as T;}
 const canvas=el<HTMLCanvasElement>('map');
@@ -14,12 +15,18 @@ const initial=examples.apartment;
 let scene=structuredClone(initial.scene);
 let example='apartment', floorLevel=0;
 let origin=initial.name;
-let band:Band=5, mode:Mode='single', view='3d', mapTool='probe', power=20, target=-67;
+let band:Band=5, mode:Mode='single', view='building', mapTool='probe', power=20, target=-67;
 let main=initial.main, relay=initial.relay, probe=initial.probe;
 const readings:Record<Band,Reading[]>={2.4:[],5:[],6:[]};
 const biases:Record<Band,Bias>={2.4:neutralBias,5:neutralBias,6:neutralBias};
 let project:(p:Point,z?:number)=>Point;
 let unproject:(p:Point)=>Point;
+let yaw=.70,sectionEnabled=false,sectionPosition=.55;
+let frame=0;
+let drag:{id:number,x:number}|undefined;
+type HeatCell = {x:number,y:number,w:number,h:number,color:string};
+let floorHeat: HeatCell[][]=[];
+let sectionHeat: HeatCell[]|undefined;
 let scores: number[]=[];
 let floorScores:number[][]=[];
 const inside=(p:Point)=>floorsOf(scene)[levelOf(p)]?.rooms.some(r=>contains(r,p));
@@ -64,8 +71,8 @@ function wall(a:Point,b:Point,height:number,fill:string){
   polygon([project(a),project(b),project(b,height),project(a,height)],fill,'#bed9e185');
   line(project(a,height),project(b,height),'#e3f2f2c9');
 }
-function marker(p:Point,label:string,color:string,diamond=false){
-  const ground=project(p), pin={x:ground.x,y:ground.y-(view==='3d'?22:14)};
+function marker(p:Point,label:string,color:string,diamond=false,z=0){
+  const ground=project(p,z), pin={x:ground.x,y:ground.y-(view==='2d'?14:22)};
   line(ground,pin,color,1.6);
   map.shadowColor=color+'80';map.shadowBlur=10;
   if(diamond) polygon([{x:pin.x,y:pin.y-7},{x:pin.x+7,y:pin.y},{x:pin.x,y:pin.y+7},{x:pin.x-7,y:pin.y}],color,'#fff');
@@ -75,6 +82,92 @@ function marker(p:Point,label:string,color:string,diamond=false){
   const width=map.measureText(label).width+12;
   map.fillStyle='#142b3e';map.beginPath();map.roundRect(pin.x-width/2,pin.y-28,width,16,4);map.fill();
   map.fillStyle='#edf8ff';map.fillText(label,pin.x,pin.y-20);
+}
+function floorCells(level:number){
+  if(floorHeat[level]) return floorHeat[level];
+  const floor=floorsOf(scene)[level],openings=scene.upperFloors?.[level-1]?.openings??[];
+  const cell=Math.max(scene.width,scene.depth)/(view==='building'?41:67);
+  return floorHeat[level]=floor.rooms.flatMap(room=>{
+    const nx=Math.ceil(room.w/cell),ny=Math.ceil(room.h/cell),w=room.w/nx,h=room.h/ny;
+    const result:HeatCell[]=[];
+    for(let i=0;i<nx;i++) for(let j=0;j<ny;j++){
+      const x=room.x+i*w,y=room.y+j*h,p={x:x+w/2,y:y+h/2,level};
+      if(!openings.some(opening=>contains(opening,p))) result.push({x,y,w,h,color:heat(sample(p))});
+    }
+    return result;
+  });
+}
+function sliceCells(y:number){
+  if(sectionHeat) return sectionHeat;
+  const z=elevations(scene),floors=floorsOf(scene);
+  const result:HeatCell[]=[];
+  for(let level=0;level<floors.length;level++){
+    const floor=floors[level],below=floors[level-1],openings=scene.upperFloors?.[level-1]?.openings??[];
+    const w=scene.width/70,h=floor.height/17;
+    for(let i=0;i<70;i++){
+      const x=i*w,p={x:x+w/2,y,level};
+      const insideFloor=floor.rooms.some(room=>contains(room,p));
+      const opening=openings.some(area=>contains(area,p));
+      // For a mezzanine, show air above rooms on the floor below where the slab is absent.
+      const aboveLoft=level>0&&(opening||!insideFloor)&&below.rooms.some(room=>contains(room,p));
+      if((!insideFloor||opening)&&!aboveLoft) continue;
+      for(let j=0;j<17;j++){
+        const antennaHeight=(j+.5)*h;
+        result.push({x,y:z[level]+j*h,w,h,color:heat(sample({...p,antennaHeight}))});
+      }
+    }
+  }
+  return sectionHeat=result;
+}
+function paintBuilding(w:number,h:number){
+  const levels=floorsOf(scene),elevation=elevations(scene),top=elevation.at(-1)!;
+  project=buildingCamera(scene.width,scene.depth,top,w,h,yaw);
+  const sliceY=scene.depth*sectionPosition;
+  for(const [level,floor] of levels.entries()){
+    const z=elevation[level],height=Math.min(floor.height,.9);
+    map.globalAlpha=sectionEnabled?.27:level===floorLevel?.91:.67;
+    for(const cell of floorCells(level)) polygon(roomRect(cell.x,cell.y,cell.w,cell.h,z),cell.color);
+    map.globalAlpha=sectionEnabled?.59:.83;
+    for(const r of floor.rooms){
+      const border=roomRect(r.x,r.y,r.w,r.h,z);
+      for(let i=0;i<4;i++) line(border[i],border[(i+1)%4],'#c6d9e2bc');
+    }
+    for(const item of floor.walls){
+      const high=z+(item.material==='door'?.12:height);
+      polygon([project(item.a,z),project(item.b,z),project(item.b,high),project(item.a,high)],'#a9c7d670','#adcbd985');
+    }
+    map.globalAlpha=1;
+    for(const opening of scene.upperFloors?.[level-1]?.openings??[]){
+      const border=roomRect(opening.x,opening.y,opening.w,opening.h,z);
+      map.setLineDash([4,4]);
+      for(let i=0;i<4;i++) line(border[i],border[(i+1)%4],'#c8e9f6');
+      map.setLineDash([]);
+    }
+  }
+  if(sectionEnabled){
+    for(const cell of sliceCells(sliceY)){
+      const a={x:cell.x,y:sliceY},b={x:cell.x+cell.w,y:sliceY};
+      polygon([project(a,cell.y),project(b,cell.y),project(b,cell.y+cell.h),project(a,cell.y+cell.h)],cell.color);
+    }
+    const start={x:0,y:sliceY},end={x:scene.width,y:sliceY};
+    map.setLineDash([4,4]);
+    for(const z of elevation) line(project(start,z),project(end,z),'#deedf893',1);
+    map.setLineDash([]);
+  }
+  for(const [level,floor] of levels.entries()){
+    const corners=floor.rooms.flatMap(r=>roomRect(r.x,r.y,r.w,r.h,elevation[level]));
+    const p=corners.reduce((left,right)=>left.x<=right.x?left:right);
+    map.font='650 11px system-ui';map.textBaseline='bottom';map.textAlign='left';map.fillStyle='#e4f3f9';
+    map.fillText(floorName(scene,level),p.x+3,p.y-4);
+  }
+  const mainZ=elevation[levelOf(main)],relayZ=elevation[levelOf(relay)];
+  if(mode!=='single'){
+    map.setLineDash([5,4]);
+    line(project(main,mainZ+1.3),project(relay,relayZ+1.3),backhaul() < -75?'#ff7777':'#ffedb7',1.5);
+    map.setLineDash([]);
+    marker(relay,'无线节点','#f6b154',true,relayZ+1.3);
+  }
+  marker(main,'主路由','#54a4ff',false,mainZ+1.3);
 }
 function draw(){
   const {width:w,height:h}=canvas.getBoundingClientRect();
@@ -88,6 +181,7 @@ function draw(){
   for(let x=10;x<w;x+=17) for(let y=10;y<h;y+=17){
     map.fillStyle='#a6cbdb23';map.fillRect(x,y,1,1);
   }
+  if(view==='building'){paintBuilding(w,h);return;}
   const floor=floorsOf(scene)[floorLevel];
   const iso=view==='3d', W=scene.width,D=scene.depth;
   const ax=iso?.87:1, ay=iso?.37:0, bx=iso?-.73:0, by=iso?.47:1;
@@ -105,12 +199,8 @@ function draw(){
       polygon([project(right),project({x:a.b,y:a.y}),project({x:a.b,y:a.y},-.23),project(right,-.23)],'#23465e','#688da2');
     }
   }
-  const cell=Math.max(W,D)/67;
+  for(const cell of floorCells(floorLevel)) polygon(roomRect(cell.x,cell.y,cell.w,cell.h),cell.color);
   for(const r of floor.rooms){
-    for(let x=r.x;x<r.x+r.w-1e-6;x+=cell) for(let y=r.y;y<r.y+r.h-1e-6;y+=cell){
-      const cw=Math.min(cell,r.x+r.w-x), ch=Math.min(cell,r.y+r.h-y);
-      polygon(roomRect(x,y,cw,ch),heat(sample({x:x+cw/2,y:y+ch/2,level:floorLevel})));
-    }
     const shape=roomRect(r.x,r.y,r.w,r.h);
     for(let i=0;i<4;i++) line(shape[i],shape[(i+1)%4],'#dceeed9b',1);
   }
@@ -167,7 +257,14 @@ function pressed(root:HTMLElement, attribute:string,value:string){
 }
 function render(){
   pressed(bands,'band',String(band));pressed(modes,'mode',mode);pressed(views,'view',view);pressed(mapTools,'tool',mapTool);
+  const whole=view==='building';
   canvas.classList.toggle('flat',view==='2d');
+  canvas.classList.toggle('orbit',whole);
+  canvas.setAttribute('aria-label',whole?'可旋转的整栋 WiFi 覆盖模型':'本层户型与预测热图');
+  el('section-controls').hidden=!whole;el('building-controls').hidden=!whole;el('compass').hidden=whole;
+  el('section-slider').hidden=!sectionEnabled;
+  el('section-position').textContent=numberText(scene.depth*sectionPosition)+' m';
+  floorHeat=[];sectionHeat=undefined;
   el('source').lastChild!.textContent=' '+origin;
   const floor=floorsOf(scene)[floorLevel], floorCount=floorPicker.options.length;
   floorPicker.value=String(floorLevel);
@@ -178,7 +275,7 @@ function render(){
   el('map-band').textContent=band+' GHz';el('map-mode').textContent=config[mode];
   const room=levelOf(probe)===floorLevel?floor.rooms.find(r=>contains(r,probe)):undefined;
   const upstream=backhaul();
-  el('point-readout').textContent=(room?`${room.name}预测 ${db(sample(probe))}`:'点击图上任意房间测点')+(mode==='single'?'':` · 节点在${floorName(scene,levelOf(relay))} · 回程 ${db(upstream)}`);
+  el('point-readout').textContent=(whole?(sectionEnabled?'按接收高度估算 · 虚线标出各层高度':'楼层热图对应离地 1.15 m · 拖动旋转'):room?`${room.name}预测 ${db(sample(probe))}`:'点击图上任意房间测点')+(mode==='single'?'':` · 节点在${floorName(scene,levelOf(relay))} · 回程 ${db(upstream)}`);
   const calibrated=readings[band].filter(r=>!r.validation);
   const validation=readings[band].filter(r=>r.validation);
   const error=(bias:Bias)=>validation.reduce((total,r)=>total+Math.abs(r.signal-estimate(scene,main,r.point,band,power)-signalBias(bias,main,r.point)),0)/validation.length;
@@ -226,7 +323,7 @@ function loadExample(id:string){
   const entry=examples[id];
   if(!entry) return;
   scene=structuredClone(entry.scene);example=id;origin=entry.name;
-  floorLevel=0;view='3d';mapTool='probe';
+  floorLevel=0;view='building';mapTool='probe';
   main=entry.main;relay=entry.relay;probe=entry.probe;
   clearReadings();el('notice').textContent=scene.notes.join('　');
   syncFloors();render();
@@ -238,6 +335,7 @@ examplePicker.addEventListener('change',()=>{
 });
 floorPicker.addEventListener('change',()=>{
   floorLevel=Number(floorPicker.value);
+  if(view==='building') view='3d';
   probe=center(floorsOf(scene)[floorLevel].rooms[0],floorLevel);
   render();
 });
@@ -250,8 +348,37 @@ function grouped(root:HTMLElement,key:string,fn:(value:string)=>void){
 grouped(bands,'band',v=>band=Number(v) as Band);
 grouped(modes,'mode',v=>mode=v as Mode);
 grouped(views,'view',v=>view=v);
-grouped(mapTools,'tool',v=>{mapTool=v;if(v!=='probe') view='2d';if(v==='relay'&&mode==='single') mode='mesh';});
+grouped(mapTools,'tool',v=>{mapTool=v;if(v!=='probe'||view==='building') view='2d';if(v==='relay'&&mode==='single') mode='mesh';});
+function drawSoon(){
+  if(frame) return;
+  frame=requestAnimationFrame(()=>{frame=0;draw();});
+}
+function rotate(delta:number){yaw=(yaw+delta)%(2*Math.PI);drawSoon();}
+el('rotate-left').addEventListener('click',()=>rotate(-Math.PI/6));
+el('rotate-right').addEventListener('click',()=>rotate(Math.PI/6));
+canvas.addEventListener('pointerdown',event=>{
+  if(view!=='building'||event.button!==0) return;
+  canvas.setPointerCapture(event.pointerId);
+  drag={id:event.pointerId,x:event.clientX};
+});
+canvas.addEventListener('pointermove',event=>{
+  if(view!=='building'||drag?.id!==event.pointerId) return;
+  rotate((event.clientX-drag.x)*.012);
+  drag.x=event.clientX;
+});
+canvas.addEventListener('lostpointercapture',()=>{drag=undefined;});
+el<HTMLInputElement>('section-toggle').addEventListener('change',event=>{
+  sectionEnabled=(event.currentTarget as HTMLInputElement).checked;
+  render();
+});
+el<HTMLInputElement>('section-depth').addEventListener('input',event=>{
+  sectionPosition=(event.currentTarget as HTMLInputElement).valueAsNumber/100;
+  el('section-position').textContent=numberText(scene.depth*sectionPosition)+' m';
+  sectionHeat=undefined;
+  drawSoon();
+});
 canvas.addEventListener('click',event=>{
+  if(view==='building') return;
   const rect=canvas.getBoundingClientRect(), p={...unproject({x:event.clientX-rect.left,y:event.clientY-rect.top}),level:floorLevel};
   if(!inside(p)) return;
   if(mapTool==='main'){main=p;clearReadings();}

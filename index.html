@@ -51,14 +51,19 @@
 </aside>
 <section class="viewer" aria-label="户型仿真">
   <div class="viewer-toolbar"><div><h2>覆盖工作台</h2><span id="scene-meta"></span></div>
-  <div class="view-controls"><label id="floor-control" hidden>楼层 <select id="floors" aria-label="选择楼层"></select></label><div id="views" class="views" role="group" aria-label="视图"><button type="button" data-view="3d" aria-pressed="true">三维</button><button type="button" data-view="2d" aria-pressed="false">平面</button></div></div></div>
+  <div class="view-controls"><label id="floor-control" hidden>楼层 <select id="floors" aria-label="选择楼层"></select></label><div id="views" class="views" role="group" aria-label="视图"><button type="button" data-view="building" aria-pressed="true">整栋 3D</button><button type="button" data-view="3d" aria-pressed="false">单层 3D</button><button type="button" data-view="2d" aria-pressed="false">平面</button></div></div></div>
   <div class="viewport" id="viewport"><canvas id="map" aria-label="户型与预测热图"></canvas>
     <div class="map-status"><span id="map-band">5 GHz</span><span id="map-mode">单路由器</span></div>
     <div class="map-legend"><span>信号强度</span><div class="gradient"></div><div class="legend-scale"><span>−90</span><span>−50 dBm</span></div></div>
-    <div class="map-compass" aria-hidden="true"><span>N</span>↑</div>
+    <div id="building-controls" class="building-controls"><button type="button" id="rotate-left" aria-label="向左旋转模型">↶</button><button type="button" id="rotate-right" aria-label="向右旋转模型">↷</button></div>
+    <div class="map-compass" id="compass" aria-hidden="true"><span>N</span>↑</div>
   </div>
   <div class="viewer-footer">
     <div class="map-controls" id="tools" role="group" aria-label="平面图操作"><button type="button" data-tool="probe" aria-pressed="true">⦿ 测点</button><button type="button" data-tool="main" aria-pressed="false">● 移动路由</button><button type="button" data-tool="relay" aria-pressed="false">◆ 移动节点</button></div>
+    <div id="section-controls" class="section-controls">
+      <label><input type="checkbox" id="section-toggle"> 垂直信号剖面</label>
+      <label id="section-slider" hidden>剖面位置 <input type="range" id="section-depth" min="5" max="95" value="55" aria-label="沿进深移动剖面"><output id="section-position" for="section-depth"></output></label>
+    </div>
     <div id="point-readout" aria-live="polite"></div>
   </div>
 </section>

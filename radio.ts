@@ -1,4 +1,4 @@
-export type Point = {x:number,y:number,level?:number};
+export type Point = {x:number,y:number,level?:number,antennaHeight?:number};
 export type Material = 'light'|'brick'|'concrete'|'glass'|'door';
 export type Footprint = {x:number,y:number,w:number,h:number};
 export type Room = Footprint & {name:string};
@@ -40,7 +40,7 @@ const cross = (a:Point,b:Point,c:Point) => (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.
 const interpolate = (a:Point,b:Point,t:number):Point => ({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
 
 const elevationCache = new WeakMap<Scene,number[]>();
-function elevations(scene:Scene){
+export function elevations(scene:Scene){
   const cached=elevationCache.get(scene);
   if(cached) return cached;
   const z=[0];
@@ -56,13 +56,14 @@ export function estimate(scene:Scene,from:Point,to:Point,band:Band,power=20){
   const index = band===2.4?0:band===5?1:2;
   const fromLevel=levelOf(from),toLevel=levelOf(to);
   const z=elevations(scene);
-  const fromHeight=z[fromLevel]+1.3,toHeight=z[toLevel]+1.15;
+  const fromHeight=z[fromLevel]+(from.antennaHeight??1.3),toHeight=z[toLevel]+(to.antennaHeight??1.15);
   const dz=toHeight-fromHeight;
   const meters=Math.max(1,Math.hypot(from.x-to.x,from.y-to.y,dz));
   let result=power-(32.44+20*Math.log10(band))-30*Math.log10(meters);
   const low=Math.min(fromLevel,toLevel),high=Math.max(fromLevel,toLevel);
   for(let level=low;level<=high;level++){
-    const t0=(z[level]-fromHeight)/dz,t1=(z[level+1]-fromHeight)/dz;
+    const t0=fromLevel===toLevel?0:(z[level]-fromHeight)/dz;
+    const t1=fromLevel===toLevel?1:(z[level+1]-fromHeight)/dz;
     const a=interpolate(from,to,Math.max(0,Math.min(t0,t1)));
     const b=interpolate(from,to,Math.min(1,Math.max(t0,t1)));
     const floor=level===0?scene:scene.upperFloors![level-1];

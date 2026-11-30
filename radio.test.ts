@@ -60,3 +60,12 @@ test('wireless nodes require backhaul and repeater and Mesh share the same radio
   const best=placeRelay(scene,router,5,'mesh',20,neutralBias,-67);
   expect(best?.upstream).toBeGreaterThanOrEqual(-68);
 });
+
+test('height-specific sampling keeps wall loss at equal antenna heights',()=>{
+  const scene=structuredClone(twoFloors);
+  scene.walls=[{a:{x:3,y:0},b:{x:3,y:8},material:'brick'}];
+  const point={x:5,y:2,antennaHeight:1.3};
+  const clear=estimate(twoFloors,main,point,5);
+  expect(estimate(scene,main,point,5)).toBeCloseTo(clear-11);
+  expect(estimate(twoFloors,main,{...point,antennaHeight:2.8},5)).toBeLessThan(clear);
+});
