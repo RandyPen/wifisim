@@ -1,4 +1,4 @@
-import {parseScene,materialNames,estimate,received,coverageByFloor,totalCoverage,placeRelay,floorsOf,floorName,levelOf,contains,elevations,signalBias,neutralBias,correction,type Bias,type Reading,type Footprint,type Scene,type Point,type Band,type Mode,type Material} from './radio';
+import {parseScene,materialNames,estimate,received,coverageByFloor,totalCoverage,placeRelay,floorsOf,floorName,levelOf,contains,elevations,doorOf,doorLoss,doorMaterialNames,cutDoor,signalBias,neutralBias,correction,type Bias,type Reading,type Footprint,type Wall,type Door,type DoorMaterial,type Scene,type Point,type Band,type Mode,type Material} from './radio';
 import {examples} from './examples';
 import {buildingCamera} from './camera';
 
@@ -21,12 +21,14 @@ const readings:Record<Band,Reading[]>={2.4:[],5:[],6:[]};
 const biases:Record<Band,Bias>={2.4:neutralBias,5:neutralBias,6:neutralBias};
 let project:(p:Point,z?:number)=>Point;
 let unproject:(p:Point)=>Point;
-let yaw=.70,sectionEnabled=false,sectionPosition=.55;
+let yaw=.70,sectionEnabled=false,sectionPosition=.55,volumeEnabled=true,weakOnly=false;
 let frame=0;
 let drag:{id:number,x:number}|undefined;
 type HeatCell = {x:number,y:number,w:number,h:number,color:string};
 let floorHeat: HeatCell[][]=[];
 let sectionHeat: HeatCell[]|undefined;
+type VolumePoint={point:Point,z:number,signal:number};
+let volumeHeat:VolumePoint[]|undefined;
 let scores: number[]=[];
 let floorScores:number[][]=[];
 const inside=(p:Point)=>floorsOf(scene)[levelOf(p)]?.rooms.some(r=>contains(r,p));
@@ -97,20 +99,61 @@ function floorCells(level:number){
     return result;
   });
 }
+function hasIndoorAir(p:Point,level:number,levels:ReturnType<typeof floorsOf>){
+  const insideFloor=levels[level].rooms.some(room=>contains(room,p));
+  const opening=scene.upperFloors?.[level-1]?.openings.some(area=>contains(area,p));
+  return (insideFloor&&!opening)||(level>0&&levels[level-1].rooms.some(room=>contains(room,p)));
+}
+function volumePoints(){
+  if(volumeHeat) return volumeHeat;
+  const levels=floorsOf(scene),elevation=elevations(scene);
+  const step=Math.max(scene.width,scene.depth)/20;
+  const nx=Math.ceil(scene.width/step),ny=Math.ceil(scene.depth/step);
+  const samples:VolumePoint[]=[];
+  for(const [level,floor] of levels.entries()){
+    const slices=Math.min(8,Math.max(3,Math.ceil(floor.height/.60)));
+    for(let i=0;i<nx;i++) for(let j=0;j<ny;j++){
+      const p={x:(i+.5)*scene.width/nx,y:(j+.5)*scene.depth/ny,level};
+      if(!hasIndoorAir(p,level,levels)) continue;
+      for(let k=0;k<slices;k++){
+        const antennaHeight=(k+.5)*floor.height/slices;
+        const signal=sample({...p,antennaHeight});
+        if(!weakOnly||signal<target) samples.push({point:p,z:elevation[level]+antennaHeight,signal});
+      }
+    }
+  }
+  return volumeHeat=samples;
+}
+function doorStyle(material:DoorMaterial){
+  if(material==='glass') return '#7fdde29e';
+  if(material==='metal') return '#a9b6ceb9';
+  return '#d3a378ce';
+}
+function paintDoor(segment:Wall,height:number,z:number,flat=false){
+  const {a,b}=segment,door=doorOf(segment,height);
+  const doorColor=door.open?'#7af4dc':'#ffd18b';
+  const angle=door.open?Math.PI/3:0,dx=b.x-a.x,dy=b.y-a.y;
+  const leaf={x:a.x+dx*Math.cos(angle)-dy*Math.sin(angle),y:a.y+dx*Math.sin(angle)+dy*Math.cos(angle)};
+  if(door.open){
+    map.setLineDash([3,4]);line(project(a,z),project(b,z),'#7af4dc99');map.setLineDash([]);
+  }
+  if(flat){line(project(a),project(leaf),doorColor,3);return;}
+  polygon([project(a,z),project(leaf,z),project(leaf,z+door.height),project(a,z+door.height)],doorStyle(door.material),doorColor);
+  const frame=Math.min(height,door.height+.23);
+  line(project(a,z+door.height),project(a,z+frame),doorColor);
+  line(project(b,z),project(b,z+frame),doorColor);
+  line(project(a,z+frame),project(b,z+frame),doorColor);
+}
 function sliceCells(y:number){
   if(sectionHeat) return sectionHeat;
   const z=elevations(scene),floors=floorsOf(scene);
   const result:HeatCell[]=[];
   for(let level=0;level<floors.length;level++){
-    const floor=floors[level],below=floors[level-1],openings=scene.upperFloors?.[level-1]?.openings??[];
+    const floor=floors[level];
     const w=scene.width/70,h=floor.height/17;
     for(let i=0;i<70;i++){
       const x=i*w,p={x:x+w/2,y,level};
-      const insideFloor=floor.rooms.some(room=>contains(room,p));
-      const opening=openings.some(area=>contains(area,p));
-      // For a mezzanine, show air above rooms on the floor below where the slab is absent.
-      const aboveLoft=level>0&&(opening||!insideFloor)&&below.rooms.some(room=>contains(room,p));
-      if((!insideFloor||opening)&&!aboveLoft) continue;
+      if(!hasIndoorAir(p,level,floors)) continue;
       for(let j=0;j<17;j++){
         const antennaHeight=(j+.5)*h;
         result.push({x,y:z[level]+j*h,w,h,color:heat(sample({...p,antennaHeight}))});
@@ -125,7 +168,7 @@ function paintBuilding(w:number,h:number){
   const sliceY=scene.depth*sectionPosition;
   for(const [level,floor] of levels.entries()){
     const z=elevation[level],height=Math.min(floor.height,.9);
-    map.globalAlpha=sectionEnabled?.27:level===floorLevel?.91:.67;
+    map.globalAlpha=sectionEnabled||volumeEnabled?.24:level===floorLevel?.91:.67;
     for(const cell of floorCells(level)) polygon(roomRect(cell.x,cell.y,cell.w,cell.h,z),cell.color);
     map.globalAlpha=sectionEnabled?.59:.83;
     for(const r of floor.rooms){
@@ -133,7 +176,8 @@ function paintBuilding(w:number,h:number){
       for(let i=0;i<4;i++) line(border[i],border[(i+1)%4],'#c6d9e2bc');
     }
     for(const item of floor.walls){
-      const high=z+(item.material==='door'?.12:height);
+      if(item.material==='door') continue;
+      const high=z+height;
       polygon([project(item.a,z),project(item.b,z),project(item.b,high),project(item.a,high)],'#a9c7d670','#adcbd985');
     }
     map.globalAlpha=1;
@@ -144,6 +188,20 @@ function paintBuilding(w:number,h:number){
       map.setLineDash([]);
     }
   }
+  if(volumeEnabled){
+    const sin=Math.sin(yaw),cos=Math.cos(yaw);
+    const dots=volumePoints().map(item=>({
+      p:project(item.point,item.z),signal:item.signal,
+      depth:sin*item.point.x+cos*item.point.y+.42*item.z
+    }));
+    dots.sort((a,b)=>a.depth-b.depth);
+    for(const {p,signal} of dots){
+      map.globalAlpha=signal<target?.78:.52;
+      map.fillStyle=heat(signal);
+      map.beginPath();map.arc(p.x,p.y,signal<target?2.35:1.6,0,2*Math.PI);map.fill();
+    }
+    map.globalAlpha=1;
+  }
   if(sectionEnabled){
     for(const cell of sliceCells(sliceY)){
       const a={x:cell.x,y:sliceY},b={x:cell.x+cell.w,y:sliceY};
@@ -153,6 +211,9 @@ function paintBuilding(w:number,h:number){
     map.setLineDash([4,4]);
     for(const z of elevation) line(project(start,z),project(end,z),'#deedf893',1);
     map.setLineDash([]);
+  }
+  for(const [level,floor] of levels.entries()){
+    for(const item of floor.walls) if(item.material==='door') paintDoor(item,floor.height,elevation[level]);
   }
   for(const [level,floor] of levels.entries()){
     const corners=floor.rooms.flatMap(r=>roomRect(r.x,r.y,r.w,r.h,elevation[level]));
@@ -220,10 +281,14 @@ function draw(){
       if(r.x===0) wall({x:0,y:r.y},{x:0,y:r.y+r.h},height,'#91b7c3a0');
     }
     for(const item of [...floor.walls].sort((a,b)=>project(a.a).y+project(a.b).y-project(b.a).y-project(b.b).y)){
-      wall(item.a,item.b,item.material==='door'?height*.18:height*.78,item.material==='glass'?'#c6eff446':item.material==='concrete'?'#adc7c8c7':'#b2cbcb91');
+      if(item.material==='door') paintDoor(item,floor.height,0);
+      else wall(item.a,item.b,height*.78,item.material==='glass'?'#c6eff446':item.material==='concrete'?'#adc7c8c7':'#b2cbcb91');
     }
   }else{
-    for(const item of floor.walls) line(project(item.a),project(item.b),item.material==='door'?'#e1d7ae':'#e8f5fb',item.material==='door'?2:3);
+    for(const item of floor.walls){
+      if(item.material==='door') paintDoor(item,floor.height,0,true);
+      else line(project(item.a),project(item.b),'#e8f5fb',3);
+    }
   }
   map.textAlign='center';map.textBaseline='middle';map.font='650 13px system-ui';
   for(const r of floor.rooms){
@@ -263,8 +328,12 @@ function render(){
   canvas.setAttribute('aria-label',whole?'可旋转的整栋 WiFi 覆盖模型':'本层户型与预测热图');
   el('section-controls').hidden=!whole;el('building-controls').hidden=!whole;el('compass').hidden=whole;
   el('section-slider').hidden=!sectionEnabled;
+  el('weak-filter').hidden=!volumeEnabled;
+  el<HTMLInputElement>('weak-only').checked=weakOnly;
+  el<HTMLInputElement>('volume-toggle').checked=volumeEnabled;
+  el<HTMLInputElement>('section-toggle').checked=sectionEnabled;
   el('section-position').textContent=numberText(scene.depth*sectionPosition)+' m';
-  floorHeat=[];sectionHeat=undefined;
+  floorHeat=[];sectionHeat=undefined;volumeHeat=undefined;
   el('source').lastChild!.textContent=' '+origin;
   const floor=floorsOf(scene)[floorLevel], floorCount=floorPicker.options.length;
   floorPicker.value=String(floorLevel);
@@ -272,10 +341,11 @@ function render(){
     ? `${numberText(scene.width)} × ${numberText(scene.depth)} m · ${floor.rooms.length} 个区域`
     : `共 ${floorCount} 层 · 本层高 ${numberText(floor.height)} m · 主路由在${floorName(scene,levelOf(main))}`;
 
+  renderDoors();
   el('map-band').textContent=band+' GHz';el('map-mode').textContent=config[mode];
   const room=levelOf(probe)===floorLevel?floor.rooms.find(r=>contains(r,probe)):undefined;
   const upstream=backhaul();
-  el('point-readout').textContent=(whole?(sectionEnabled?'按接收高度估算 · 虚线标出各层高度':'楼层热图对应离地 1.15 m · 拖动旋转'):room?`${room.name}预测 ${db(sample(probe))}`:'点击图上任意房间测点')+(mode==='single'?'':` · 节点在${floorName(scene,levelOf(relay))} · 回程 ${db(upstream)}`);
+  el('point-readout').textContent=(whole?(sectionEnabled?'按接收高度估算 · 虚线标出各层高度':volumeEnabled?(weakOnly?`仅显示低于 ${target} dBm 的三维采样点`:'各点为不同位置和高度的 RSSI · 拖动旋转'):'楼层热图对应离地 1.15 m · 拖动旋转'):room?`${room.name}预测 ${db(sample(probe))}`:'点击图上任意房间测点')+(mode==='single'?'':` · 节点在${floorName(scene,levelOf(relay))} · 回程 ${db(upstream)}`);
   const calibrated=readings[band].filter(r=>!r.validation);
   const validation=readings[band].filter(r=>r.validation);
   const error=(bias:Bias)=>validation.reduce((total,r)=>total+Math.abs(r.signal-estimate(scene,main,r.point,band,power)-signalBias(bias,main,r.point)),0)/validation.length;
@@ -310,6 +380,40 @@ function render(){
   el('recommendation').textContent=summary;
   el('method').textContent=`百分比为各层合计达到 ${target} dBm 的预测室内面积。同发射功率与摆位下，中继和 Mesh 的 RSSI 估算相同。节点使用 5 GHz 无线回程，低于 −75 dBm 时模型停用节点。`+(band===6?' 6 GHz 需要路由设备与终端均支持，查看本地频段开放情况。':'');
   draw();
+}
+function renderDoors(){
+  const container=el('door-list');
+  const rows:HTMLElement[]=[];
+  for(const [level,floor] of floorsOf(scene).entries()){
+    let count=0;
+    floor.walls.forEach((wall,index)=>{
+      if(wall.material!=='door') return;
+      count++;
+      const door=doorOf(wall,floor.height);
+      const row=document.createElement('div');row.className='door-row';
+      const label=document.createElement('div');
+      label.textContent=`${floorName(scene,level)} · ${doorMaterialNames[door.material]} ${count}`;
+      const loss=document.createElement('span');
+      loss.textContent=door.open?`开门 · 0 dB`:`关门 · 估计 ${doorLoss(door.material,band)} dB`;
+      const button=document.createElement('button');
+      button.id=`door-${level}-${index}`;
+      button.type='button';button.className='quiet';button.textContent=door.open?'关门':'开门';
+      button.setAttribute('aria-label',`${label.textContent}：${button.textContent}`);
+      button.addEventListener('click',()=>{
+        wall.door={...door,open:!door.open};
+        const hadReadings=Object.values(readings).some(values=>values.length>0);
+        clearReadings();
+        render();
+        el(button.id).focus({preventScroll:true});
+        if(hadReadings) el('notice').textContent='门状态已改变，已清除之前条件下的实测记录。';
+      });
+      label.append(loss);row.append(label,button);rows.push(row);
+    });
+  }
+  const tip=document.createElement('p');tip.className='door-tip';
+  tip.textContent=rows.length?'门洞损耗为估计值。门材和门高可在「编辑户型」中更改。':'此户型没有门。可在「编辑户型」选择墙段添加。';
+  rows.push(tip);
+  container.replaceChildren(...rows);
 }
 function setScene(next:Scene,label:string){
   scene=next;origin=label;example='';floorLevel=0;
@@ -369,6 +473,16 @@ canvas.addEventListener('pointermove',event=>{
 canvas.addEventListener('lostpointercapture',()=>{drag=undefined;});
 el<HTMLInputElement>('section-toggle').addEventListener('change',event=>{
   sectionEnabled=(event.currentTarget as HTMLInputElement).checked;
+  if(sectionEnabled) volumeEnabled=false;
+  render();
+});
+el<HTMLInputElement>('volume-toggle').addEventListener('change',event=>{
+  volumeEnabled=(event.currentTarget as HTMLInputElement).checked;
+  if(volumeEnabled) sectionEnabled=false;
+  render();
+});
+el<HTMLInputElement>('weak-only').addEventListener('change',event=>{
+  weakOnly=(event.currentTarget as HTMLInputElement).checked;
   render();
 });
 el<HTMLInputElement>('section-depth').addEventListener('input',event=>{
@@ -443,37 +557,85 @@ el('edit').addEventListener('click',()=>{
   geometry.value=JSON.stringify({rooms,walls,notes,upperFloors},null,2);
   const div=document.createElement('div');div.className='wall-fields';
   const editLevel=floorLevel;
-  const shownFloor=floorsOf(scene)[editLevel];
   const heading=document.createElement('p');
-  heading.textContent=`正在编辑 ${floorName(scene,editLevel)} 的墙材`;
-  if(editLevel>0){
-    const label=document.createElement('label');label.textContent='本层楼板';
-    const select=document.createElement('select');
-    const slab=scene.upperFloors![editLevel-1].slab;
-    select.add(new Option('混凝土','concrete',false,slab==='concrete'));
-    select.add(new Option('木结构','wood',false,slab==='wood'));
-    select.addEventListener('change',()=>{
-      try{
-        const draft=JSON.parse(geometry.value);draft.upperFloors[editLevel-1].slab=select.value;
-        geometry.value=JSON.stringify(draft,null,2);el('edit-status').textContent='';
-      }catch{el('edit-status').textContent='请先修复 JSON 中的楼板数据。';}
-    });
-    label.append(select);div.append(label);
+  heading.textContent=`正在编辑 ${floorName(scene,editLevel)} 的墙与门`;
+  const parseDraft=()=>JSON.parse(geometry.value) as Pick<Scene,'walls'|'upperFloors'>;
+  const currentFloor=(draft:ReturnType<typeof parseDraft>)=>editLevel===0?draft:draft.upperFloors![editLevel-1];
+  function editDraft(update:(draft:ReturnType<typeof parseDraft>)=>void,refresh=false){
+    try{
+      const draft=parseDraft();update(draft);
+      geometry.value=JSON.stringify(draft,null,2);el('edit-status').textContent='';
+      if(refresh) renderEntries();
+    }catch(error){el('edit-status').textContent=error instanceof Error?error.message:'请检查场景 JSON。';}
   }
-  shownFloor.walls.forEach((wall,index)=>{
-    const label=document.createElement('label');
-    label.textContent=`墙段 ${index+1} · (${wall.a.x}, ${wall.a.y}) 至 (${wall.b.x}, ${wall.b.y})`;
-    const select=document.createElement('select');
-    for(const [type,name] of Object.entries(materialNames)) select.add(new Option(name,type,type===wall.material,type===wall.material));
-    select.addEventListener('change',()=>{
-      try{
-        const draft=JSON.parse(geometry.value);const floor=editLevel===0?draft:draft.upperFloors[editLevel-1];
-        floor.walls[index].material=select.value as Material;
-        geometry.value=JSON.stringify(draft,null,2);el('edit-status').textContent='';
-      }catch{el('edit-status').textContent='请先修复 JSON 中的墙段数据。';}
+  function field(text:string,control:HTMLElement){
+    const label=document.createElement('label');label.textContent=text;label.append(control);
+    return label;
+  }
+  function numeric(value:number,min:number,max:number,step:string){
+    const input=document.createElement('input');input.type='number';input.value=String(value);input.min=String(min);input.max=String(max);input.step=step;input.required=true;
+    return input;
+  }
+  function renderEntries(){
+    const current=parseDraft();
+    const storyHeight=editLevel===0?height:current.upperFloors![editLevel-1].height;
+    const floor=currentFloor(current);
+    const entries:HTMLElement[]=[];
+    if(editLevel>0){
+      const select=document.createElement('select');
+      const slab=current.upperFloors![editLevel-1].slab;
+      select.add(new Option('混凝土','concrete',false,slab==='concrete'));
+      select.add(new Option('木结构','wood',false,slab==='wood'));
+      select.addEventListener('change',()=>editDraft(draft=>{draft.upperFloors![editLevel-1].slab=select.value as 'wood'|'concrete';}));
+      entries.push(field('本层楼板',select));
+    }
+    floor.walls.forEach((segment,index)=>{
+      const material=document.createElement('select');
+      for(const [type,name] of Object.entries(materialNames)) material.add(new Option(name,type,false,type===segment.material));
+      material.addEventListener('change',()=>editDraft(draft=>{
+        const wall=currentFloor(draft).walls[index];wall.material=material.value as Material;
+        if(wall.material!=='door') delete wall.door;
+      },true));
+      const entry=document.createElement('div');entry.className='wall-entry';
+      entry.append(field(`墙段 ${index+1} · (${numberText(segment.a.x)}, ${numberText(segment.a.y)}) 至 (${numberText(segment.b.x)}, ${numberText(segment.b.y)})`,material));
+      entries.push(entry);
+      if(segment.material==='door'){
+        const door=doorOf(segment,storyHeight),fields=document.createElement('div');fields.className='door-fields';
+        const state=document.createElement('select');state.add(new Option('关门','closed',false,!door.open));state.add(new Option('开门','open',false,door.open));
+        const kind=document.createElement('select');
+        for(const [value,name] of Object.entries(doorMaterialNames)) kind.add(new Option(name,value,false,value===door.material));
+        const tall=numeric(door.height,1.5,8,'any');
+        const updateDoor=()=>{
+          if(!tall.reportValidity()) return;
+          const next:Door={...door,open:state.value==='open',material:kind.value as DoorMaterial,height:tall.valueAsNumber};
+          editDraft(draft=>{currentFloor(draft).walls[index].door=next;});
+        };
+        for(const input of [state,kind,tall]) input.addEventListener('change',updateDoor);
+        fields.append(field('门状态',state),field('门材',kind),field('门高（m）',tall));
+        entries.push(fields);
+        return;
+      }
+      const length=Math.hypot(segment.a.x-segment.b.x,segment.a.y-segment.b.y);
+      if(length<.58) return;
+      const toggle=document.createElement('button');
+      toggle.type='button';toggle.className='quiet';toggle.textContent='在此墙段开门';
+      const controls=document.createElement('div');controls.className='door-add-fields';controls.hidden=true;
+      const position=numeric(50,1,99,'1'),width=numeric(Math.min(.9,Math.floor((length-.13)*100)/100),.45,length,'any');
+      const apply=document.createElement('button');apply.type='button';apply.className='quiet';apply.textContent='添加门';
+      apply.addEventListener('click',()=>{
+        if(!position.reportValidity()||!width.reportValidity()) return;
+        editDraft(draft=>{
+          const walls=currentFloor(draft).walls;
+          walls.splice(index,1,...cutDoor(walls[index],position.valueAsNumber/100,width.valueAsNumber,storyHeight));
+        },true);
+      });
+      toggle.addEventListener('click',()=>{controls.hidden=!controls.hidden;});
+      controls.append(field('门中心（从墙段起点 %）',position),field('门宽（m）',width),apply);
+      entry.append(toggle,controls);
     });
-    label.append(select);div.append(label);
-  });
+    div.replaceChildren(...entries);
+  }
+  renderEntries();
   el('wall-editor').replaceChildren(heading,div);el('edit-status').textContent='';edit.showModal();
 });
 el('edit-form').addEventListener('submit',event=>{

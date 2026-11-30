@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
 import {examples} from './examples';
-import {correction,coverageByFloor,estimate,neutralBias,parseScene,placeRelay,received,type Scene} from './radio';
+import {correction,coverageByFloor,cutDoor,estimate,neutralBias,parseScene,placeRelay,received,type Scene,type Wall} from './radio';
 
 const twoFloors:Scene={
   width:8,depth:8,height:3,rooms:[{name:'客厅',x:0,y:0,w:8,h:8}],walls:[],notes:[],
@@ -68,4 +68,24 @@ test('height-specific sampling keeps wall loss at equal antenna heights',()=>{
   const clear=estimate(twoFloors,main,point,5);
   expect(estimate(scene,main,point,5)).toBeCloseTo(clear-11);
   expect(estimate(twoFloors,main,{...point,antennaHeight:2.8},5)).toBeLessThan(clear);
+});
+
+test('opening a door affects only paths within the opening height',()=>{
+  const floor=structuredClone(twoFloors);
+  const solid:Wall={a:{x:3,y:0},b:{x:3,y:8},material:'brick'};
+  floor.walls=cutDoor(solid,.25,1,3);
+  const door=floor.walls[1].door!;
+  const across={x:4,y:2},high={...across,antennaHeight:2.95},beside={x:4,y:3.8};
+  const closed=estimate(floor,main,across,5);
+  const aboveClosed=estimate(floor,main,high,5);
+  const wallClosed=estimate(floor,main,beside,5);
+  door.open=true;
+  expect(estimate(floor,main,across,5)-closed).toBeCloseTo(3);
+  expect(estimate(floor,main,high,5)).toBeCloseTo(aboveClosed);
+  expect(estimate(floor,main,beside,5)).toBeCloseTo(wallClosed);
+  expect(estimate(twoFloors,main,high,5)-aboveClosed).toBeCloseTo(11);
+  door.open=false;door.material='metal';
+  expect(closed-estimate(floor,main,across,5)).toBeCloseTo(15);
+  expect(()=>cutDoor(solid,.1,3,3)).toThrow();
+  expect(parseScene(floor)).toBe(floor);
 });

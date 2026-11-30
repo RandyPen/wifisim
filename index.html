@@ -41,6 +41,7 @@
       <button type="button" data-mode="repeater" aria-pressed="false"><span class="mode-icon">◧</span><span>路由器 + 中继器</span><i></i></button>
       <button type="button" data-mode="mesh" aria-pressed="false"><span class="mode-icon">◇</span><span>双节点无线 Mesh</span><i></i></button>
     </div>
+    <details id="doors"><summary>门状态与衰减</summary><div id="door-list" class="door-list"></div></details>
     <details><summary>发射功率与实测校准</summary><div class="advanced">
       <label>发射功率 <input id="power" type="number" min="0" max="30" value="20" aria-label="发射功率"> dBm</label>
       <label>目标信号 <input id="target" type="number" min="-90" max="-40" value="-67" aria-label="目标信号"> dBm</label>
@@ -61,6 +62,8 @@
   <div class="viewer-footer">
     <div class="map-controls" id="tools" role="group" aria-label="平面图操作"><button type="button" data-tool="probe" aria-pressed="true">⦿ 测点</button><button type="button" data-tool="main" aria-pressed="false">● 移动路由</button><button type="button" data-tool="relay" aria-pressed="false">◆ 移动节点</button></div>
     <div id="section-controls" class="section-controls">
+      <label><input type="checkbox" id="volume-toggle" checked> 三维信号点云</label>
+      <label id="weak-filter"><input type="checkbox" id="weak-only"> 只看弱信号</label>
       <label><input type="checkbox" id="section-toggle"> 垂直信号剖面</label>
       <label id="section-slider" hidden>剖面位置 <input type="range" id="section-depth" min="5" max="95" value="55" aria-label="沿进深移动剖面"><output id="section-position" for="section-depth"></output></label>
     </div>
@@ -72,7 +75,7 @@
   <div class="result-heading"><div><h2 id="result-title"><span class="step">3</span> 选购与摆放</h2><p id="recommendation"></p></div><div class="result-actions"><button type="button" class="quiet" id="optimize">寻找无线节点位置</button><button type="button" class="quiet" id="open-advice">问 Kimi 怎么买</button></div></div>
   <div class="result-grid" id="result-grid"></div>
   <p class="method" id="method"></p>
-  <details class="model-details"><summary>这些覆盖数字有多准？</summary><p>当前模型没有经过住房实测验证，没有可靠的通用误差范围。预测考虑空间距离、墙材、楼板、挑空和无线回程。它用直线路径估算，无法计算绕射、反射和邻网干扰，也无法预测实际网速。楼板材料和楼梯附近尤其值得现场核对。</p><p>在「发射功率与实测校准」中录入实测 RSSI，分别以同层和跨层点校准。将其他点留作验证，页面会报告验证点的平均绝对误差。</p></details>
+  <details class="model-details"><summary>这些覆盖数字有多准？</summary><p>当前模型没有经过住房实测验证，没有可靠的通用误差范围。预测考虑空间距离、墙材、门的状态与材质、楼板、挑空和无线回程。它用直线路径估算，无法计算绕射、反射和邻网干扰，也无法预测实际网速。楼板材料和楼梯附近尤其值得现场核对。</p><p>在「发射功率与实测校准」中录入实测 RSSI，分别以同层和跨层点校准。将其他点留作验证，页面会报告验证点的平均绝对误差。</p></details>
 </section>
 </main>
 <dialog id="photo-dialog"><form id="photo-form">
@@ -86,7 +89,7 @@
   <div class="dialog-actions"><button type="submit" class="primary" id="generate">用 Kimi 生成</button></div>
 </form></dialog>
 <dialog id="edit-dialog"><form id="edit-form">
-  <div class="dialog-head"><div><h2>编辑户型</h2><p>用现场测量核对尺寸，并修正各层房间、墙材和楼板。</p></div><button type="button" class="close" data-close="edit-dialog" aria-label="关闭">×</button></div>
+  <div class="dialog-head"><div><h2>编辑户型</h2><p>用现场测量核对尺寸，并修正各层的墙、门和楼板。</p></div><button type="button" class="close" data-close="edit-dialog" aria-label="关闭">×</button></div>
   <div class="dimensions"><label>宽度（m）<input type="number" id="width" min="1.5" max="100" step="any" required></label><label>进深（m）<input type="number" id="depth" min="1.5" max="100" step="any" required></label><label>一楼层高（m）<input type="number" id="height" min="1.7" max="8" step="any" required></label></div>
   <div id="wall-editor"></div>
   <details><summary>编辑房间、墙线和楼板开口 JSON</summary><label class="json-editor">场景坐标，单位为米<textarea id="geometry" rows="12" spellcheck="false"></textarea></label></details>

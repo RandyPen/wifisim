@@ -2,7 +2,28 @@ export type Point = {x:number,y:number,level?:number,antennaHeight?:number};
 export type Material = 'light'|'brick'|'concrete'|'glass'|'door';
 export type Footprint = {x:number,y:number,w:number,h:number};
 export type Room = Footprint & {name:string};
-export type Wall = {a:Point,b:Point,material:Material};
+export type DoorMaterial = 'wood'|'glass'|'metal';
+export type SolidMaterial = Exclude<Material,'door'>;
+export type Door = {open:boolean,material:DoorMaterial,height:number,lintel?:SolidMaterial};
+export type Wall = {a:Point,b:Point,material:Material,door?:Door};
+export const doorMaterialNames:Record<DoorMaterial,string>={wood:'木门',glass:'玻璃门',metal:'金属门'};
+export const doorOf=(wall:Wall,floorHeight:number):Door=>wall.door??{open:false,material:'wood',height:Math.min(2.05,floorHeight)};
+const doorLosses:Record<DoorMaterial,number[]>={wood:[2,3,4],glass:[2,3,5],metal:[12,18,22]};
+export const doorLoss=(material:DoorMaterial,band:Band)=>doorLosses[material][bandIndex(band)];
+export function cutDoor(wall:Wall,center:number,width:number,floorHeight:number):Wall[]{
+  if(wall.material==='door') throw new Error('请选择普通墙段开门。');
+  if(!Number.isFinite(center)||!Number.isFinite(width)||width<.45) throw new Error('门宽至少为 0.45 米。');
+  const length=Math.hypot(wall.a.x-wall.b.x,wall.a.y-wall.b.y);
+  if(!Number.isFinite(length)||length<width+.12) throw new Error('墙段太短，无法在两侧保留墙面。');
+  const left=center-width/(2*length),right=center+width/(2*length);
+  if(left*length<.06||(1-right)*length<.06) throw new Error('门洞两侧请各保留至少 0.06 米墙面。');
+  const a=interpolate(wall.a,wall.b,left),b=interpolate(wall.a,wall.b,right);
+  return [
+    {...wall,b:a},
+    {a,b,material:'door',door:{open:false,material:'wood',height:Math.min(2.05,floorHeight),lintel:wall.material}},
+    {...wall,a:b}
+  ];
+}
 export type Slab = 'wood'|'concrete';
 export type Floor = {height:number,rooms:Room[],walls:Wall[]};
 export type UpperFloor = Floor & {name:string,slab:Slab,openings:Footprint[]};
@@ -13,7 +34,7 @@ export const floorName = (scene:Scene,level:number) => level===0?'1 楼':scene.u
 export const contains = (area:Footprint,p:Point) => p.x>=area.x&&p.x<area.x+area.w&&p.y>=area.y&&p.y<area.y+area.h;
 export type Band = 2.4|5|6;
 export type Mode = 'single'|'repeater'|'mesh';
-export const materialNames:Record<Material,string> = {light:'轻质墙',brick:'砖墙',concrete:'混凝土',glass:'玻璃',door:'木门'};
+export const materialNames:Record<Material,string> = {light:'轻质墙',brick:'砖墙',concrete:'混凝土',glass:'玻璃',door:'门洞'};
 export const defaultScene:Scene = {
   width:12,depth:9,height:2.7,notes:[],
   rooms:[
@@ -34,7 +55,8 @@ export const defaultScene:Scene = {
     {a:{x:6.7,y:4.2},b:{x:12,y:4.2},material:'brick'}
   ]
 };
-const losses:Record<Material,number[]> = {light:[3,4,5],brick:[7,11,14],concrete:[11,17,21],glass:[2,3,4],door:[2,3,4]};
+const losses:Record<SolidMaterial,number[]> = {light:[3,4,5],brick:[7,11,14],concrete:[11,17,21],glass:[2,3,4]};
+const bandIndex=(band:Band)=>band===2.4?0:band===5?1:2;
 const slabLoss:Record<Slab,number[]> = {wood:[7,10,12],concrete:[16,22,25]};
 const cross = (a:Point,b:Point,c:Point) => (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
 const interpolate = (a:Point,b:Point,t:number):Point => ({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
@@ -53,7 +75,7 @@ export function verticalDistance(scene:Scene,from:Point,to:Point){
   return Math.hypot(from.x-to.x,from.y-to.y,z[levelOf(from)]-z[levelOf(to)]);
 }
 export function estimate(scene:Scene,from:Point,to:Point,band:Band,power=20){
-  const index = band===2.4?0:band===5?1:2;
+  const index=bandIndex(band);
   const fromLevel=levelOf(from),toLevel=levelOf(to);
   const z=elevations(scene);
   const fromHeight=z[fromLevel]+(from.antennaHeight??1.3),toHeight=z[toLevel]+(to.antennaHeight??1.15);
@@ -64,11 +86,18 @@ export function estimate(scene:Scene,from:Point,to:Point,band:Band,power=20){
   for(let level=low;level<=high;level++){
     const t0=fromLevel===toLevel?0:(z[level]-fromHeight)/dz;
     const t1=fromLevel===toLevel?1:(z[level+1]-fromHeight)/dz;
-    const a=interpolate(from,to,Math.max(0,Math.min(t0,t1)));
-    const b=interpolate(from,to,Math.min(1,Math.max(t0,t1)));
+    const start=Math.max(0,Math.min(t0,t1)),end=Math.min(1,Math.max(t0,t1));
+    const a=interpolate(from,to,start),b=interpolate(from,to,end);
     const floor=level===0?scene:scene.upperFloors![level-1];
     for(const wall of floor.walls){
-      if(cross(a,b,wall.a)*cross(a,b,wall.b)<0 && cross(wall.a,wall.b,a)*cross(wall.a,wall.b,b)<0) result-=losses[wall.material][index];
+      const sideA=cross(wall.a,wall.b,a),sideB=cross(wall.a,wall.b,b);
+      if(cross(a,b,wall.a)*cross(a,b,wall.b)>=0||sideA*sideB>=0) continue;
+      if(wall.material!=='door'){result-=losses[wall.material][index];continue;}
+      const door=doorOf(wall,floor.height);
+      const t=start+(end-start)*sideA/(sideA-sideB);
+      const intersectionHeight=fromHeight+t*dz-z[level];
+      if(intersectionHeight>door.height) result-=losses[door.lintel??'light'][index];
+      else if(!door.open) result-=doorLoss(door.material,band);
     }
     if(level===low) continue;
     const upper=scene.upperFloors![level-1];
@@ -149,6 +178,10 @@ export function parseScene(data:unknown):Scene{
     if(!f||!number(f.height,1.7,8)) throw new Error('楼层高度必须在 1.7 至 8 米之间。');
     if(!Array.isArray(f.rooms)||!f.rooms.length||f.rooms.length>30||f.rooms.some(r=>!r||!title(r.name)||!rect(r))) throw new Error('房间位置或尺寸无效。');
     if(!Array.isArray(f.walls)||f.walls.length>100||f.walls.some(w=>!w||!point(w.a)||!point(w.b)||!Object.hasOwn(materialNames,w.material)||Math.hypot(w.a.x-w.b.x,w.a.y-w.b.y)<.05)) throw new Error('墙线坐标或墙材无效。');
+    for(const wall of f.walls){
+      const door=wall.door;
+      if(door!==undefined&&(wall.material!=='door'||!door||typeof door.open!=='boolean'||!Object.hasOwn(doorMaterialNames,door.material)||!number(door.height,1.5,f.height)||(door.lintel!==undefined&&!Object.hasOwn(losses,door.lintel)))) throw new Error('门的状态、材质或门高无效。');
+    }
   };
   validateFloor(s);
   if(s.upperFloors!==undefined){
