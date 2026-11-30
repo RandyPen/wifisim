@@ -1,8 +1,16 @@
-export type Point = {x:number,y:number};
+export type Point = {x:number,y:number,level?:number};
 export type Material = 'light'|'brick'|'concrete'|'glass'|'door';
-export type Room = {name:string,x:number,y:number,w:number,h:number};
+export type Footprint = {x:number,y:number,w:number,h:number};
+export type Room = Footprint & {name:string};
 export type Wall = {a:Point,b:Point,material:Material};
-export type Scene = {width:number,depth:number,height:number,rooms:Room[],walls:Wall[],notes:string[]};
+export type Slab = 'wood'|'concrete';
+export type Floor = {height:number,rooms:Room[],walls:Wall[]};
+export type UpperFloor = Floor & {name:string,slab:Slab,openings:Footprint[]};
+export type Scene = Floor & {width:number,depth:number,notes:string[],upperFloors?:UpperFloor[]};
+export const levelOf = (p:Point) => p.level ?? 0;
+export const floorsOf = (scene:Scene):Floor[] => [scene,...(scene.upperFloors ?? [])];
+export const floorName = (scene:Scene,level:number) => level===0?'1 楼':scene.upperFloors![level-1].name;
+export const contains = (area:Footprint,p:Point) => p.x>=area.x&&p.x<area.x+area.w&&p.y>=area.y&&p.y<area.y+area.h;
 export type Band = 2.4|5|6;
 export type Mode = 'single'|'repeater'|'mesh';
 export const materialNames:Record<Material,string> = {light:'轻质墙',brick:'砖墙',concrete:'混凝土',glass:'玻璃',door:'木门'};
@@ -27,55 +35,129 @@ export const defaultScene:Scene = {
   ]
 };
 const losses:Record<Material,number[]> = {light:[3,4,5],brick:[7,11,14],concrete:[11,17,21],glass:[2,3,4],door:[2,3,4]};
+const slabLoss:Record<Slab,number[]> = {wood:[7,10,12],concrete:[16,22,25]};
 const cross = (a:Point,b:Point,c:Point) => (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+const interpolate = (a:Point,b:Point,t:number):Point => ({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
+
+const elevationCache = new WeakMap<Scene,number[]>();
+function elevations(scene:Scene){
+  const cached=elevationCache.get(scene);
+  if(cached) return cached;
+  const z=[0];
+  for(const floor of floorsOf(scene)) z.push(z.at(-1)!+floor.height);
+  elevationCache.set(scene,z);
+  return z;
+}
+export function verticalDistance(scene:Scene,from:Point,to:Point){
+  const z=elevations(scene);
+  return Math.hypot(from.x-to.x,from.y-to.y,z[levelOf(from)]-z[levelOf(to)]);
+}
 export function estimate(scene:Scene,from:Point,to:Point,band:Band,power=20){
-  const index = [2.4,5,6].indexOf(band);
-  const meters = Math.max(1,Math.hypot(from.x-to.x,from.y-to.y,0.25));
-  let result = power - (32.44+20*Math.log10(band)) - 30*Math.log10(meters);
-  for(const wall of scene.walls){
-    if(cross(from,to,wall.a)*cross(from,to,wall.b)<0 && cross(wall.a,wall.b,from)*cross(wall.a,wall.b,to)<0) result-=losses[wall.material][index];
+  const index = band===2.4?0:band===5?1:2;
+  const fromLevel=levelOf(from),toLevel=levelOf(to);
+  const z=elevations(scene);
+  const fromHeight=z[fromLevel]+1.3,toHeight=z[toLevel]+1.15;
+  const dz=toHeight-fromHeight;
+  const meters=Math.max(1,Math.hypot(from.x-to.x,from.y-to.y,dz));
+  let result=power-(32.44+20*Math.log10(band))-30*Math.log10(meters);
+  const low=Math.min(fromLevel,toLevel),high=Math.max(fromLevel,toLevel);
+  for(let level=low;level<=high;level++){
+    const t0=(z[level]-fromHeight)/dz,t1=(z[level+1]-fromHeight)/dz;
+    const a=interpolate(from,to,Math.max(0,Math.min(t0,t1)));
+    const b=interpolate(from,to,Math.min(1,Math.max(t0,t1)));
+    const floor=level===0?scene:scene.upperFloors![level-1];
+    for(const wall of floor.walls){
+      if(cross(a,b,wall.a)*cross(a,b,wall.b)<0 && cross(wall.a,wall.b,a)*cross(wall.a,wall.b,b)<0) result-=losses[wall.material][index];
+    }
+    if(level===low) continue;
+    const upper=scene.upperFloors![level-1];
+    const intersection=interpolate(from,to,t0);
+    if(!upper.openings.some(opening=>contains(opening,intersection))&&upper.rooms.some(room=>contains(room,intersection))) result-=slabLoss[upper.slab][index];
   }
   return result;
 }
-export function received(scene:Scene, main:Point, relay:Point, p:Point, band:Band, mode:Mode,power=20,offset=0){
-  const direct=estimate(scene,main,p,band,power)+offset;
-  if(mode==='single') return direct;
-  // A dual-band repeater or Mesh node needs a viable 5 GHz upstream link.
-  const upstream=estimate(scene,main,relay,5,power);
-  if(upstream < -75) return direct;
-  return Math.max(direct,Math.min(estimate(scene,relay,p,band,power-2),upstream-(mode==='repeater'?5:2))+offset);
-}
-export function coverage(scene:Scene, main:Point,relay:Point,band:Band,mode:Mode,power=20,offset=0,target=-67){
-  let total=0,good=0;
-  for(let i=0;i<40;i++) for(let j=0;j<30;j++){
-    const p={x:(i+.5)*scene.width/40,y:(j+.5)*scene.depth/30};
-    if(!scene.rooms.some(r=>p.x>=r.x&&p.x<r.x+r.w&&p.y>=r.y&&p.y<r.y+r.h)) continue;
-    total++;
-    if(received(scene,main,relay,p,band,mode,power,offset)>=target) good++;
+
+export type Bias = {same:number,cross:number};
+export type Reading = {point:Point,signal:number,validation:boolean};
+export function correction(readings:Reading[],scene:Scene,main:Point,band:Band,power:number):Bias{
+  const sum:Bias={same:0,cross:0},count:Bias={same:0,cross:0};
+  for(const {point,signal,validation} of readings){
+    if(validation) continue;
+    const group=levelOf(point)===levelOf(main)?'same':'cross';
+    sum[group]+=signal-estimate(scene,main,point,band,power);
+    count[group]++;
   }
+  return {same:count.same?sum.same/count.same:0,cross:count.cross?sum.cross/count.cross:0};
+}
+export const signalBias = (bias:Bias,main:Point,p:Point) => levelOf(main)===levelOf(p)?bias.same:bias.cross;
+export const neutralBias:Bias = {same:0,cross:0};
+export function received(scene:Scene, main:Point, relay:Point, p:Point, band:Band, mode:Mode,power=20,bias=neutralBias,backhaulBias=neutralBias){
+  const direct=estimate(scene,main,p,band,power)+signalBias(bias,main,p);
+  if(mode==='single') return direct;
+  const upstream=estimate(scene,main,relay,5,power)+signalBias(backhaulBias,main,relay);
+  if(upstream < -75) return direct;
+  // With identical client radios and the same viable backhaul, both topologies
+  // have the same estimated RSSI. Airtime and roaming are outside this model.
+  return Math.max(direct,estimate(scene,relay,p,band,power-2));
+}
+export function coverageByFloor(scene:Scene, main:Point,relay:Point,band:Band,mode:Mode,power=20,bias=neutralBias,target=-67,backhaulBias=neutralBias,resolution=30){
+  return floorsOf(scene).map((floor,level)=>{
+    let total=0,good=0;
+    const cell=Math.max(scene.width,scene.depth)/resolution;
+    floor.rooms.forEach((room,index)=>{
+      const nx=Math.ceil(room.w/cell),ny=Math.ceil(room.h/cell);
+      const dx=room.w/nx,dy=room.h/ny,weight=dx*dy;
+      for(let i=0;i<nx;i++) for(let j=0;j<ny;j++){
+        const p={x:room.x+(i+.5)*dx,y:room.y+(j+.5)*dy,level};
+        if(floor.rooms.some((earlier,k)=>k<index&&contains(earlier,p))) continue;
+        total+=weight;
+        if(received(scene,main,relay,p,band,mode,power,bias,backhaulBias)>=target) good+=weight;
+      }
+    });
+    return {good,total,percent:total?Math.round(good*100/total):0};
+  });
+}
+export function totalCoverage(floors:ReturnType<typeof coverageByFloor>){
+  const {good,total}=floors.reduce((acc,row)=>({good:acc.good+row.good,total:acc.total+row.total}),{good:0,total:0});
   return total?Math.round(good*100/total):0;
 }
-export function placeRelay(scene:Scene, main:Point,band:Band,mode:Mode,power:number,offset:number,target:number){
+export function placeRelay(scene:Scene, main:Point,band:Band,mode:Mode,power:number,bias:Bias,target:number,backhaulBias=neutralBias){
   let best:{point:Point,score:number,upstream:number}|undefined;
-  for(let x=1;x<10;x++) for(let y=1;y<9;y++){
-    const point={x:x*scene.width/10,y:y*scene.depth/9};
-    if(!scene.rooms.some(r=>point.x>r.x+.12&&point.x<r.x+r.w-.12&&point.y>r.y+.12&&point.y<r.y+r.h-.12)) continue;
-    if(Math.hypot(point.x-main.x,point.y-main.y)<1.5) continue;
-    const upstream=estimate(scene,main,point,5,power);
-    if(upstream < -68) continue;
-    const score=coverage(scene,main,point,band,mode,power,offset,target);
-    if(!best || score>best.score || (score===best.score&&upstream>best.upstream)) best={point,score,upstream};
-  }
+  floorsOf(scene).forEach((floor,level)=>{
+    for(let x=1;x<9;x++) for(let y=1;y<7;y++){
+      const point={x:x*scene.width/9,y:y*scene.depth/7,level};
+      if(!floor.rooms.some(r=>point.x>r.x+.12&&point.x<r.x+r.w-.12&&point.y>r.y+.12&&point.y<r.y+r.h-.12)) continue;
+      if(verticalDistance(scene,main,point)<1.5) continue;
+      const upstream=estimate(scene,main,point,5,power)+signalBias(backhaulBias,main,point);
+      if(upstream < -68) continue;
+      const score=totalCoverage(coverageByFloor(scene,main,point,band,mode,power,bias,target,backhaulBias,16));
+      if(!best || score>best.score || (score===best.score&&upstream>best.upstream)) best={point,score,upstream};
+    }
+  });
   return best;
 }
 export function parseScene(data:unknown):Scene{
   if(!data||typeof data!=='object') throw new Error('场景必须是 JSON 对象。');
   const s=data as Scene;
   const number=(n:unknown,min:number,max:number)=>typeof n==='number'&&Number.isFinite(n)&&n>=min&&n<=max;
-  if(!number(s.width,1.5,100)||!number(s.depth,1.5,100)||!number(s.height,1.7,6)) throw new Error('场景长宽或层高超出可用范围。');
+  if(!number(s.width,1.5,100)||!number(s.depth,1.5,100)) throw new Error('场景长宽超出可用范围。');
   const point=(p:Point)=>p&&number(p.x,0,s.width)&&number(p.y,0,s.depth);
-  if(!Array.isArray(s.rooms)||!s.rooms.length||s.rooms.length>30||s.rooms.some(r=>!r||typeof r.name!=='string'||!r.name.trim()||r.name.length>50||!point(r)||!number(r.w,.4,s.width)||!number(r.h,.4,s.depth)||r.x+r.w>s.width+.001||r.y+r.h>s.depth+.001)) throw new Error('房间位置或尺寸无效。');
-  if(!Array.isArray(s.walls)||s.walls.length>100||s.walls.some(w=>!w||!point(w.a)||!point(w.b)||!Object.hasOwn(materialNames,w.material)||Math.hypot(w.a.x-w.b.x,w.a.y-w.b.y)<.05)) throw new Error('墙线坐标或墙材无效。');
+  const rect=(r:Footprint)=>point(r)&&number(r.w,.2,s.width)&&number(r.h,.2,s.depth)&&r.x+r.w<=s.width+.001&&r.y+r.h<=s.depth+.001;
+  const title=(name:unknown)=>typeof name==='string'&&name.trim()&&name.length<=50;
+  const validateFloor=(f:Floor)=>{
+    if(!f||!number(f.height,1.7,8)) throw new Error('楼层高度必须在 1.7 至 8 米之间。');
+    if(!Array.isArray(f.rooms)||!f.rooms.length||f.rooms.length>30||f.rooms.some(r=>!r||!title(r.name)||!rect(r))) throw new Error('房间位置或尺寸无效。');
+    if(!Array.isArray(f.walls)||f.walls.length>100||f.walls.some(w=>!w||!point(w.a)||!point(w.b)||!Object.hasOwn(materialNames,w.material)||Math.hypot(w.a.x-w.b.x,w.a.y-w.b.y)<.05)) throw new Error('墙线坐标或墙材无效。');
+  };
+  validateFloor(s);
+  if(s.upperFloors!==undefined){
+    if(!Array.isArray(s.upperFloors)||s.upperFloors.length>3) throw new Error('最多支持 4 层。');
+    for(const f of s.upperFloors){
+      validateFloor(f);
+      if(!title(f.name)||!Object.hasOwn(slabLoss,f.slab)) throw new Error('楼层名称或楼板材料无效。');
+      if(!Array.isArray(f.openings)||f.openings.length>12||f.openings.some(r=>!r||!rect(r))) throw new Error('楼板开口的位置或尺寸无效。');
+    }
+  }
   if(!Array.isArray(s.notes)||s.notes.length>20||s.notes.some(n=>typeof n!=='string'||n.length>300)) throw new Error('场景说明无效。');
   return s;
 }

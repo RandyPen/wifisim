@@ -1,0 +1,62 @@
+import {expect,test} from 'bun:test';
+import {examples} from './examples';
+import {correction,coverageByFloor,estimate,neutralBias,parseScene,placeRelay,received,type Scene} from './radio';
+
+const twoFloors:Scene={
+  width:8,depth:8,height:3,rooms:[{name:'客厅',x:0,y:0,w:8,h:8}],walls:[],notes:[],
+  upperFloors:[{name:'二楼',height:2.5,slab:'concrete',openings:[],rooms:[{name:'书房',x:0,y:0,w:8,h:8}],walls:[]}]
+};
+const main={x:2,y:2},upper={x:2,y:2,level:1};
+
+test('each preset validates and generates one coverage result per floor',()=>{
+  for(const entry of Object.values(examples)){
+    const scene=parseScene(structuredClone(entry.scene));
+    const results=coverageByFloor(scene,entry.main,entry.relay,5,'single');
+    expect(results).toHaveLength(1+(scene.upperFloors?.length??0));
+    expect(results.every(result=>result.total>0&&result.percent>=0&&result.percent<=100)).toBe(true);
+  }
+});
+
+test('an aligned opening removes slab attenuation in both directions',()=>{
+  const open=structuredClone(twoFloors);
+  open.upperFloors![0].openings=[{x:1,y:1,w:2,h:2}];
+  const wood=structuredClone(twoFloors);
+  wood.upperFloors![0].slab='wood';
+  for(const [from,to] of [[main,upper],[upper,main]]){
+    const concrete=estimate(twoFloors,from,to,5);
+    expect(estimate(open,from,to,5)-concrete).toBeCloseTo(22);
+    expect(estimate(wood,from,to,5)-concrete).toBeCloseTo(12);
+  }
+  expect(estimate(open,main,upper,5)).toBeLessThan(estimate(open,main,main,5));
+});
+
+test('a loft without a slab at the crossing adds no slab loss',()=>{
+  const loft=structuredClone(twoFloors);
+  loft.upperFloors![0].rooms=[{name:'夹层',x:4,y:0,w:4,h:8}];
+  const target={x:4.3,y:2,level:1};
+  expect(estimate(loft,main,target,5)-estimate(twoFloors,main,target,5)).toBeCloseTo(22);
+});
+
+test('calibration separates same-floor and cross-floor data and excludes validation',()=>{
+  const readings=[
+    {point:main,signal:estimate(twoFloors,main,main,5)+4,validation:false},
+    {point:upper,signal:estimate(twoFloors,main,upper,5)-7,validation:false},
+    {point:{x:4,y:4},signal:-110,validation:true}
+  ];
+  const bias=correction(readings,twoFloors,main,5,20);
+  expect(bias.same).toBeCloseTo(4);
+  expect(bias.cross).toBeCloseTo(-7);
+});
+
+test('wireless nodes require backhaul and repeater and Mesh share the same radio model',()=>{
+  for(const scene of [twoFloors,examples.loft.scene]){
+    expect(received(scene,main,upper,upper,5,'mesh')).toBe(received(scene,main,upper,upper,5,'repeater'));
+
+  }
+  const blocked={x:7,y:7,level:1};
+  expect(estimate(twoFloors,main,blocked,5,0)).toBeLessThan(-75);
+  expect(received(twoFloors,main,blocked,blocked,5,'mesh',0)).toBe(received(twoFloors,main,blocked,blocked,5,'single',0));
+  const {scene,main:router}=examples.duplex;
+  const best=placeRelay(scene,router,5,'mesh',20,neutralBias,-67);
+  expect(best?.upstream).toBeGreaterThanOrEqual(-68);
+});

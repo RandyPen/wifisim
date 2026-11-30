@@ -1,4 +1,5 @@
-import {defaultScene,parseScene,materialNames,estimate,received,coverage,placeRelay,type Scene,type Point,type Band,type Mode,type Material} from './radio';
+import {parseScene,materialNames,estimate,received,coverageByFloor,totalCoverage,placeRelay,floorsOf,floorName,levelOf,contains,signalBias,neutralBias,correction,type Bias,type Reading,type Footprint,type Scene,type Point,type Band,type Mode,type Material} from './radio';
+import {examples} from './examples';
 
 function el<T extends HTMLElement=HTMLElement>(id:string){return document.getElementById(id) as T;}
 const canvas=el<HTMLCanvasElement>('map');
@@ -8,16 +9,31 @@ const map = ctx;
 const bands = el('bands'), modes=el('modes'), views=el('views'), mapTools=el('tools');
 const config:Record<Mode,string>={single:'单路由器',repeater:'路由器 + 中继器',mesh:'双节点无线 Mesh'};
 const modeList=Object.keys(config) as Mode[];
-let scene=structuredClone(defaultScene);
-let origin='示例户型';
+const examplePicker=el<HTMLSelectElement>('examples'), floorPicker=el<HTMLSelectElement>('floors');
+const initial=examples.apartment;
+let scene=structuredClone(initial.scene);
+let example='apartment', floorLevel=0;
+let origin=initial.name;
 let band:Band=5, mode:Mode='single', view='3d', mapTool='probe', power=20, target=-67;
-let main:Point={x:2.7,y:2.1}, relay:Point={x:5.5,y:5.7}, probe:Point={x:9.1,y:2.2};
-const offsets:Record<Band,number>={2.4:0,5:0,6:0};
+let main=initial.main, relay=initial.relay, probe=initial.probe;
+const readings:Record<Band,Reading[]>={2.4:[],5:[],6:[]};
+const biases:Record<Band,Bias>={2.4:neutralBias,5:neutralBias,6:neutralBias};
 let project:(p:Point,z?:number)=>Point;
 let unproject:(p:Point)=>Point;
 let scores: number[]=[];
-const inside=(p:Point)=>scene.rooms.some(r=>p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h);
-const center=(r:Scene['rooms'][number])=>({x:r.x+r.w/2,y:r.y+r.h/2});
+let floorScores:number[][]=[];
+const inside=(p:Point)=>floorsOf(scene)[levelOf(p)]?.rooms.some(r=>contains(r,p));
+const center=(r:Scene['rooms'][number],level=0):Point=>({x:r.x+r.w/2,y:r.y+r.h/2,level});
+const backhaul=()=>estimate(scene,main,relay,5,power)+signalBias(biases[5],main,relay);
+function clearReadings(){
+  for(const key of [2.4,5,6] as const) {readings[key]=[];biases[key]=neutralBias;}
+  el<HTMLInputElement>('measurement').value='';
+}
+function syncFloors(){
+  floorPicker.replaceChildren(...floorsOf(scene).map((_,i)=>new Option(floorName(scene,i),String(i))));
+  el('floor-control').hidden=floorPicker.options.length===1;
+  examplePicker.value=example;
+}
 const numberText=(n:number)=>n.toFixed(1);
 const db=(n:number)=>Math.round(n)+' dBm';
 function polygon(points:Point[],fill:string,stroke?:string){
@@ -42,7 +58,7 @@ const palette=Array.from({length:101},(_,i)=>{
   return 'rgb('+stops[index].map((c,j)=>Math.round(c+(stops[index+1][j]-c)*t)).join(',')+')';
 });
 const heat=(signal:number)=>palette[Math.min(100,Math.max(0,Math.round((signal+90)*2.5)))];
-const sample=(p:Point,kind=mode)=>received(scene,main,relay,p,band,kind,power,offsets[band]);
+const sample=(p:Point,kind=mode)=>received(scene,main,relay,p,band,kind,power,biases[band],biases[5]);
 const roomRect=(x:number,y:number,w:number,h:number,z=0)=>[project({x,y},z),project({x:x+w,y},z),project({x:x+w,y:y+h},z),project({x,y:y+h},z)];
 function wall(a:Point,b:Point,height:number,fill:string){
   polygon([project(a),project(b),project(b,height),project(a,height)],fill,'#bed9e185');
@@ -72,9 +88,10 @@ function draw(){
   for(let x=10;x<w;x+=17) for(let y=10;y<h;y+=17){
     map.fillStyle='#a6cbdb23';map.fillRect(x,y,1,1);
   }
+  const floor=floorsOf(scene)[floorLevel];
   const iso=view==='3d', W=scene.width,D=scene.depth;
   const ax=iso?.87:1, ay=iso?.37:0, bx=iso?-.73:0, by=iso?.47:1;
-  const s=Math.min((w-(w<500?45:72))/(ax*W-bx*D),(h-(w<500?94:112))/(ay*W+by*D+(iso?scene.height*.8:0)));
+  const s=Math.min((w-(w<500?45:72))/(ax*W-bx*D),(h-(w<500?94:112))/(ay*W+by*D+(iso?floor.height*.8:0)));
   const ox=w/2-(ax*W+bx*D)*s/2,oy=h/2-(ay*W+by*D)*s/2+(iso?11:0);
   project=(p,z=0)=>({x:ox+s*(ax*p.x+bx*p.y),y:oy+s*(ay*p.x+by*p.y-(iso?z*.72:0))});
   unproject=p=>{
@@ -82,35 +99,44 @@ function draw(){
     return {x:(x*by-y*bx)/determinant,y:(y*ax-x*ay)/determinant};
   };
   if(iso){
-    for(const r of scene.rooms){
+    for(const r of floor.rooms){
       const a={x:r.x,b:r.x+r.w,y:r.y+r.h}, right={x:r.x+r.w,y:r.y};
       polygon([project({x:a.x,y:a.y}),project({x:a.b,y:a.y}),project({x:a.b,y:a.y},-.23),project({x:a.x,y:a.y},-.23)],'#3b657d','#7799a2');
       polygon([project(right),project({x:a.b,y:a.y}),project({x:a.b,y:a.y},-.23),project(right,-.23)],'#23465e','#688da2');
     }
   }
   const cell=Math.max(W,D)/67;
-  for(const r of scene.rooms){
+  for(const r of floor.rooms){
     for(let x=r.x;x<r.x+r.w-1e-6;x+=cell) for(let y=r.y;y<r.y+r.h-1e-6;y+=cell){
       const cw=Math.min(cell,r.x+r.w-x), ch=Math.min(cell,r.y+r.h-y);
-      polygon(roomRect(x,y,cw,ch),heat(sample({x:x+cw/2,y:y+ch/2})));
+      polygon(roomRect(x,y,cw,ch),heat(sample({x:x+cw/2,y:y+ch/2,level:floorLevel})));
     }
     const shape=roomRect(r.x,r.y,r.w,r.h);
     for(let i=0;i<4;i++) line(shape[i],shape[(i+1)%4],'#dceeed9b',1);
   }
+  if(floorLevel>0){
+    const upper=scene.upperFloors![floorLevel-1];
+    for(const opening of upper.openings){
+      const shape=roomRect(opening.x,opening.y,opening.w,opening.h);
+      map.setLineDash([4,4]);
+      for(let i=0;i<4;i++) line(shape[i],shape[(i+1)%4],'#bad9ed',1.3);
+      map.setLineDash([]);
+    }
+  }
   if(iso){
-    const height=Math.min(scene.height,.21*Math.max(W,D));
-    for(const r of scene.rooms){
+    const height=Math.min(floor.height,.21*Math.max(W,D));
+    for(const r of floor.rooms){
       if(r.y===0) wall({x:r.x,y:0},{x:r.x+r.w,y:0},height,'#abc8c9a0');
       if(r.x===0) wall({x:0,y:r.y},{x:0,y:r.y+r.h},height,'#91b7c3a0');
     }
-    for(const item of [...scene.walls].sort((a,b)=>project(a.a).y+project(a.b).y-project(b.a).y-project(b.b).y)){
+    for(const item of [...floor.walls].sort((a,b)=>project(a.a).y+project(a.b).y-project(b.a).y-project(b.b).y)){
       wall(item.a,item.b,item.material==='door'?height*.18:height*.78,item.material==='glass'?'#c6eff446':item.material==='concrete'?'#adc7c8c7':'#b2cbcb91');
     }
   }else{
-    for(const item of scene.walls) line(project(item.a),project(item.b),item.material==='door'?'#e1d7ae':'#e8f5fb',item.material==='door'?2:3);
+    for(const item of floor.walls) line(project(item.a),project(item.b),item.material==='door'?'#e1d7ae':'#e8f5fb',item.material==='door'?2:3);
   }
   map.textAlign='center';map.textBaseline='middle';map.font='650 13px system-ui';
-  for(const r of scene.rooms){
+  for(const r of floor.rooms){
     const p=project(center(r));map.fillStyle='#122f44';
     const width=map.measureText(r.name).width;
     const maxWidth=Math.max(22,r.w*s*.71);
@@ -119,11 +145,18 @@ function draw(){
     map.fillStyle='#fff';map.fillText(r.name,p.x,p.y,maxWidth);
   }
   if(mode!=='single'){
-    map.setLineDash([5,4]);line(project(main),project(relay),'#ffedb7',1.5);map.setLineDash([]);
-    marker(relay,'无线节点','#f6b154',true);
+    if(levelOf(main)===floorLevel&&levelOf(relay)===floorLevel){
+      map.setLineDash([5,4]);line(project(main),project(relay),'#ffedb7',1.5);map.setLineDash([]);
+    }
+    if(levelOf(relay)===floorLevel) marker(relay,'无线节点','#f6b154',true);
   }
-  marker(main,'主路由','#54a4ff');
-  if(inside(probe)){
+  if(levelOf(main)===floorLevel) marker(main,'主路由','#54a4ff');
+  for(const record of readings[band]){
+    if(levelOf(record.point)!==floorLevel) continue;
+    const p=project(record.point), color=record.validation?'#ffbc78':'#9bebff';
+    polygon([{x:p.x,y:p.y-4},{x:p.x+4,y:p.y},{x:p.x,y:p.y+4},{x:p.x-4,y:p.y}],color,'#183b4d');
+  }
+  if(levelOf(probe)===floorLevel&&inside(probe)){
     const p=project(probe);map.beginPath();map.arc(p.x,p.y,6,0,2*Math.PI);
     map.strokeStyle='#fff';map.lineWidth=2;map.stroke();
     map.fillStyle='#16314e';map.fill();
@@ -136,14 +169,25 @@ function render(){
   pressed(bands,'band',String(band));pressed(modes,'mode',mode);pressed(views,'view',view);pressed(mapTools,'tool',mapTool);
   canvas.classList.toggle('flat',view==='2d');
   el('source').lastChild!.textContent=' '+origin;
-  el('scene-meta').textContent=`${numberText(scene.width)} × ${numberText(scene.depth)} m · 层高 ${numberText(scene.height)} m · ${scene.rooms.length} 个区域`;
+  const floor=floorsOf(scene)[floorLevel], floorCount=floorPicker.options.length;
+  floorPicker.value=String(floorLevel);
+  el('scene-meta').textContent=floorCount===1
+    ? `${numberText(scene.width)} × ${numberText(scene.depth)} m · ${floor.rooms.length} 个区域`
+    : `共 ${floorCount} 层 · 本层高 ${numberText(floor.height)} m · 主路由在${floorName(scene,levelOf(main))}`;
+
   el('map-band').textContent=band+' GHz';el('map-mode').textContent=config[mode];
-  const room=scene.rooms.find(r=>probe.x>=r.x&&probe.x<=r.x+r.w&&probe.y>=r.y&&probe.y<=r.y+r.h);
-  const upstream=estimate(scene,main,relay,5,power);
-  el('point-readout').textContent=(room?`${room.name}预测 ${db(sample(probe))}`:'点击图上任意房间测点')+(mode==='single'?'':` · 回程 ${db(upstream)}`);
-  const calibrated=offsets[band];
-  el('cal-status').textContent=calibrated?`本频段修正 ${calibrated>0?'+':''}${calibrated.toFixed(1)} dB`:'填写主路由实测 RSSI 后可校准。';
-  scores=modeList.map(item=>coverage(scene,main,relay,band,item,power,offsets[band],target));
+  const room=levelOf(probe)===floorLevel?floor.rooms.find(r=>contains(r,probe)):undefined;
+  const upstream=backhaul();
+  el('point-readout').textContent=(room?`${room.name}预测 ${db(sample(probe))}`:'点击图上任意房间测点')+(mode==='single'?'':` · 节点在${floorName(scene,levelOf(relay))} · 回程 ${db(upstream)}`);
+  const calibrated=readings[band].filter(r=>!r.validation);
+  const validation=readings[band].filter(r=>r.validation);
+  const error=(bias:Bias)=>validation.reduce((total,r)=>total+Math.abs(r.signal-estimate(scene,main,r.point,band,power)-signalBias(bias,main,r.point)),0)/validation.length;
+  el('cal-status').textContent=`校准点 ${calibrated.length} · 验证点 ${validation.length}`+(validation.length?` · 验证 MAE ${numberText(error(neutralBias))} → ${numberText(error(biases[band]))} dB（校准前后）`:'');
+  const single=coverageByFloor(scene,main,relay,band,'single',power,biases[band],target,biases[5]);
+  const withNode=coverageByFloor(scene,main,relay,band,'mesh',power,biases[band],target,biases[5]);
+  const byFloor=[single,withNode,withNode];
+  scores=byFloor.map(totalCoverage);
+  floorScores=floorsOf(scene).map((_,i)=>byFloor.map(row=>row[i].percent));
   const notes=[
     '先试着把现有路由器移到中央或更开阔的位置。购新机时，优先核对终端支持的频段。',
     '适合补一个弱区。中继器插在主路由仍有稳定信号的位置，并核对频段兼容性。',
@@ -153,26 +197,50 @@ function render(){
     const article=document.createElement('article');
     article.className='result-item'+(mode===item?' current':'');
     article.innerHTML=`<div class="result-top"><strong>${config[item]}</strong><b>${scores[index]}%</b></div><div class="result-meter"><span style="width:${scores[index]}%"></span></div><p>${notes[index]}</p>`;
+    if(floorCount>1){
+      const list=document.createElement('p');
+      list.className='floor-breakdown';
+      list.textContent=floorScores.map((row,i)=>`${floorName(scene,i)} ${row[index]}%`).join(' · ');
+      article.append(list);
+    }
     return article;
   }));
   let summary:string;
   if(scores[0]>=95) summary='当前摆位下，现有单路由预计已覆盖大部分面积。先在最弱房间实测，再决定是否购买。';
-  else if(upstream < -75) summary='当前无线节点位置的回程太弱。先把节点移近主路由，再比较中继器和 Mesh。';
+  else if(upstream < -75) summary=floorCount>1?'当前无线回程偏弱。可把节点移到楼梯口附近重新估算，再用实测确认。':'当前无线节点位置的回程偏弱。先把节点移近主路由，再比较中继器和 Mesh。';
   else if(Math.max(scores[1],scores[2])<=scores[0]) summary='当前节点位置预计没有增加达标面积。可先试着移动主路由，或寻找新的无线节点位置。';
   else summary='目前有预计的弱覆盖区域。一个房间补强可先试中继器，多个房间或频繁走动可比较无线 Mesh。';
   el('recommendation').textContent=summary;
-  el('method').textContent=`百分比为达到 ${target} dBm 的室内预测面积。使用距离、墙材与估算的 5 GHz 无线回程，无线回程低于 −75 dBm 时判作不可用。数值用于方案比较。`+(band===6?' 6 GHz 需要路由设备与终端均支持，查看本地频段开放情况。':'');
+  el('method').textContent=`百分比为各层合计达到 ${target} dBm 的预测室内面积。同发射功率与摆位下，中继和 Mesh 的 RSSI 估算相同。节点使用 5 GHz 无线回程，低于 −75 dBm 时模型停用节点。`+(band===6?' 6 GHz 需要路由设备与终端均支持，查看本地频段开放情况。':'');
   draw();
 }
 function setScene(next:Scene,label:string){
-  scene=next;origin=label;
+  scene=next;origin=label;example='';floorLevel=0;
   main=center(scene.rooms[0]);probe=center(scene.rooms.at(-1)!);
-  power=Number(el<HTMLInputElement>('power').value);
-  for(const key of [2.4,5,6] as const) offsets[key]=0;
-  relay=placeRelay(scene,main,band,'mesh',power,0,target)?.point??center(scene.rooms[Math.min(1,scene.rooms.length-1)]);
-  el('notice').textContent=scene.notes.length?scene.notes.join('　'):'';
-  render();
+  clearReadings();
+  relay=placeRelay(scene,main,band,'mesh',power,neutralBias,target)?.point??center(scene.rooms[Math.min(1,scene.rooms.length-1)]);
+  el('notice').textContent=scene.notes.join('　');
+  syncFloors();render();
 }
+function loadExample(id:string){
+  const entry=examples[id];
+  if(!entry) return;
+  scene=structuredClone(entry.scene);example=id;origin=entry.name;
+  floorLevel=0;view='3d';mapTool='probe';
+  main=entry.main;relay=entry.relay;probe=entry.probe;
+  clearReadings();el('notice').textContent=scene.notes.join('　');
+  syncFloors();render();
+}
+for(const [id,entry] of Object.entries(examples)) examplePicker.add(new Option(entry.name,id));
+examplePicker.addEventListener('change',()=>{
+  if(!examplePicker.value){examplePicker.value=example;return;}
+  loadExample(examplePicker.value);
+});
+floorPicker.addEventListener('change',()=>{
+  floorLevel=Number(floorPicker.value);
+  probe=center(floorsOf(scene)[floorLevel].rooms[0],floorLevel);
+  render();
+});
 function grouped(root:HTMLElement,key:string,fn:(value:string)=>void){
   root.addEventListener('click',event=>{
     const value=(event.target as HTMLElement).closest('button')?.dataset[key];
@@ -184,9 +252,9 @@ grouped(modes,'mode',v=>mode=v as Mode);
 grouped(views,'view',v=>view=v);
 grouped(mapTools,'tool',v=>{mapTool=v;if(v!=='probe') view='2d';if(v==='relay'&&mode==='single') mode='mesh';});
 canvas.addEventListener('click',event=>{
-  const rect=canvas.getBoundingClientRect(), p=unproject({x:event.clientX-rect.left,y:event.clientY-rect.top});
+  const rect=canvas.getBoundingClientRect(), p={...unproject({x:event.clientX-rect.left,y:event.clientY-rect.top}),level:floorLevel};
   if(!inside(p)) return;
-  if(mapTool==='main'){main=p;for(const key of [2.4,5,6] as const) offsets[key]=0;}
+  if(mapTool==='main'){main=p;clearReadings();}
   if(mapTool==='relay') relay=p;
   if(mapTool==='probe') probe=p;
   render();
@@ -194,29 +262,38 @@ canvas.addEventListener('click',event=>{
 for(const key of ['power','target'] as const) el<HTMLInputElement>(key).addEventListener('change',event=>{
   const input=event.currentTarget as HTMLInputElement;
   if(!input.checkValidity()||input.value===''){input.value=String(key==='power'?power:target);return;}
-  if(key==='power') {power=input.valueAsNumber;for(const band of [2.4,5,6] as const) offsets[band]=0;}
+  if(key==='power') {power=input.valueAsNumber;clearReadings();}
   else target=input.valueAsNumber;
   render();
 });
-el('calibrate').addEventListener('click',()=>{
+function saveReading(validation:boolean){
   const input=el<HTMLInputElement>('measurement');
   if(!input.value||!input.reportValidity()){el('cal-status').textContent='请填写 −110 至 −15 dBm 的主路由实测。';return;}
-  offsets[band]=input.valueAsNumber-estimate(scene,main,probe,band,power);
-  render();
-});
+  if(!inside(probe)||levelOf(probe)!==floorLevel){el('cal-status').textContent='请先在本层点选实测位置。';return;}
+  const previous=readings[band].findIndex(r=>levelOf(r.point)===floorLevel&&Math.hypot(r.point.x-probe.x,r.point.y-probe.y)<.55);
+  if(previous>=0&&readings[band][previous].validation!==validation){
+    el('cal-status').textContent='此处已有另一类记录。请选择离已记录点更远的位置。';return;
+  }
+  const reading={point:probe,signal:input.valueAsNumber,validation};
+  if(previous>=0) readings[band][previous]=reading;
+  else readings[band].push(reading);
+  biases[band]=correction(readings[band],scene,main,band,power);
+  input.value='';render();
+}
+el('calibrate').addEventListener('click',()=>saveReading(false));
+el('validate-reading').addEventListener('click',()=>saveReading(true));
+el('clear-readings').addEventListener('click',()=>{readings[band]=[];biases[band]=neutralBias;render();});
 el('optimize').addEventListener('click',()=>{
   const active=mode==='single'?'mesh':mode;
-  const best=placeRelay(scene,main,band,active,power,offsets[band],target);
+  const best=placeRelay(scene,main,band,active,power,biases[band],target,biases[5]);
   if(!best) {el('recommendation').textContent='没有找到与主路由相隔至少 1.5 米且估算回程达到 −68 dBm 的候选点。请先尝试移动主路由。';return;}
-  relay=best.point;mode=active;render();
+  relay=best.point;mode=active;floorLevel=levelOf(relay);
+  probe=relay;render();
 });
 el('reset').addEventListener('click',()=>{
-  scene=structuredClone(defaultScene);
-  origin='示例户型';band=5;mode='single';view='3d';mapTool='probe';power=20;target=-67;
-  main={x:2.7,y:2.1};relay={x:5.5,y:5.7};probe={x:9.1,y:2.2};
-  for(const key of [2.4,5,6] as const) offsets[key]=0;
+  band=5;mode='single';power=20;target=-67;
   el<HTMLInputElement>('power').value='20';el<HTMLInputElement>('target').value='-67';
-  el<HTMLInputElement>('measurement').value='';el('notice').textContent='';render();
+  loadExample(example||'apartment');
 });
 const importer=el<HTMLInputElement>('import');
 el('load').addEventListener('click',()=>importer.click());
@@ -233,25 +310,44 @@ el('export').addEventListener('click',()=>{
 for(const button of document.querySelectorAll<HTMLButtonElement>('[data-close]')) button.addEventListener('click',()=>el<HTMLDialogElement>(button.dataset.close!).close());
 const edit=el<HTMLDialogElement>('edit-dialog');
 el('edit').addEventListener('click',()=>{
-  const {width,depth,height,rooms,walls,notes}=scene;
+  const {width,depth,height,rooms,walls,notes,upperFloors}=scene;
   el<HTMLInputElement>('width').value=String(width);el<HTMLInputElement>('depth').value=String(depth);el<HTMLInputElement>('height').value=String(height);
   const geometry=el<HTMLTextAreaElement>('geometry');
-  geometry.value=JSON.stringify({rooms,walls,notes},null,2);
+  geometry.value=JSON.stringify({rooms,walls,notes,upperFloors},null,2);
   const div=document.createElement('div');div.className='wall-fields';
-  walls.forEach((wall,index)=>{
+  const editLevel=floorLevel;
+  const shownFloor=floorsOf(scene)[editLevel];
+  const heading=document.createElement('p');
+  heading.textContent=`正在编辑 ${floorName(scene,editLevel)} 的墙材`;
+  if(editLevel>0){
+    const label=document.createElement('label');label.textContent='本层楼板';
+    const select=document.createElement('select');
+    const slab=scene.upperFloors![editLevel-1].slab;
+    select.add(new Option('混凝土','concrete',false,slab==='concrete'));
+    select.add(new Option('木结构','wood',false,slab==='wood'));
+    select.addEventListener('change',()=>{
+      try{
+        const draft=JSON.parse(geometry.value);draft.upperFloors[editLevel-1].slab=select.value;
+        geometry.value=JSON.stringify(draft,null,2);el('edit-status').textContent='';
+      }catch{el('edit-status').textContent='请先修复 JSON 中的楼板数据。';}
+    });
+    label.append(select);div.append(label);
+  }
+  shownFloor.walls.forEach((wall,index)=>{
     const label=document.createElement('label');
     label.textContent=`墙段 ${index+1} · (${wall.a.x}, ${wall.a.y}) 至 (${wall.b.x}, ${wall.b.y})`;
     const select=document.createElement('select');
     for(const [type,name] of Object.entries(materialNames)) select.add(new Option(name,type,type===wall.material,type===wall.material));
     select.addEventListener('change',()=>{
       try{
-        const draft=JSON.parse(geometry.value);draft.walls[index].material=select.value as Material;
+        const draft=JSON.parse(geometry.value);const floor=editLevel===0?draft:draft.upperFloors[editLevel-1];
+        floor.walls[index].material=select.value as Material;
         geometry.value=JSON.stringify(draft,null,2);el('edit-status').textContent='';
       }catch{el('edit-status').textContent='请先修复 JSON 中的墙段数据。';}
     });
     label.append(select);div.append(label);
   });
-  el('wall-editor').replaceChildren(div);el('edit-status').textContent='';edit.showModal();
+  el('wall-editor').replaceChildren(heading,div);el('edit-status').textContent='';edit.showModal();
 });
 el('edit-form').addEventListener('submit',event=>{
   event.preventDefault();
@@ -260,9 +356,20 @@ el('edit-form').addEventListener('submit',event=>{
     const draft=parseScene({...JSON.parse(el<HTMLTextAreaElement>('geometry').value),width:scene.width,depth:scene.depth,height});
     const sx=width/scene.width,sy=depth/scene.depth;
     draft.width=width;draft.depth=depth;
-    draft.rooms=draft.rooms.map(r=>({...r,x:r.x*sx,y:r.y*sy,w:r.w*sx,h:r.h*sy}));
-    draft.walls=draft.walls.map(w=>({...w,a:{x:w.a.x*sx,y:w.a.y*sy},b:{x:w.b.x*sx,y:w.b.y*sy}}));
-    setScene(parseScene(draft),'已编辑户型');edit.close();
+    const position=(p:Point)=>({...p,x:p.x*sx,y:p.y*sy});
+    const scale=<T extends Footprint>(r:T)=>({...r,...position(r),w:r.w*sx,h:r.h*sy});
+    for(const floor of floorsOf(draft)){
+      floor.rooms=floor.rooms.map(scale);
+      floor.walls=floor.walls.map(w=>({...w,a:position(w.a),b:position(w.b)}));
+    }
+    for(const floor of draft.upperFloors??[]) floor.openings=floor.openings.map(scale);
+    const next=parseScene(draft), current=floorLevel, old=[main,relay,probe].map(position);
+    setScene(next,'已编辑户型');
+    if(inside(old[0])) main=old[0];
+    if(inside(old[1])) relay=old[1];
+    if(inside(old[2])) probe=old[2];
+    floorLevel=Math.min(current,floorPicker.options.length-1);
+    render();edit.close();
   }catch(error){el('edit-status').textContent=error instanceof Error?error.message:'无法保存户型。';}
 });
 const photoDialog=el<HTMLDialogElement>('photo-dialog');
@@ -329,7 +436,7 @@ el('photo-form').addEventListener('submit',async event=>{
   finally{generate.disabled=false;pending=undefined;}
 });
 new ResizeObserver(draw).observe(canvas);
-render();
+syncFloors();render();
 const adviceDialog=el<HTMLDialogElement>('advice-dialog'), adviceKey=el<HTMLInputElement>('advice-key');
 const adviceText=el('advice-text'), adviceStatus=el('advice-status'), askKimi=el<HTMLButtonElement>('ask-kimi');
 let adviceRequest:AbortController|undefined;
@@ -349,7 +456,9 @@ el('advice-form').addEventListener('submit',async event=>{
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+adviceKey.value.trim()},
       body:JSON.stringify({
         description:el<HTMLTextAreaElement>('needs').value,region:el<HTMLSelectElement>('advice-region').value,
-        metrics:[band,target,...scores,Math.round(estimate(scene,main,relay,5,power))]
+        metrics:[band,target,...scores,Math.round(backhaul())],
+        floors:floorScores.map((row,level)=>({name:floorName(scene,level),coverage:row})),
+        mainFloor:floorName(scene,levelOf(main)),nodeFloor:floorName(scene,levelOf(relay))
       })
     });
     const result=await response.json();
