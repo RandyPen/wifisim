@@ -1,4 +1,5 @@
 import {defaultScene,type Point,type Scene,type Wall,type Material,type Furnishing,type FurnishingKind,type Window} from './radio';
+import type {Candidate} from './placement';
 
 const wall=(x1:number,y1:number,x2:number,y2:number,material:Material):Wall=>({a:{x:x1,y:y1},b:{x:x2,y:y2},material});
 const door=(x1:number,y1:number,x2:number,y2:number,material:'wood'|'glass'|'metal'='wood',open=false):Wall=>({
@@ -15,7 +16,7 @@ const apartmentScene:Scene={...defaultScene,
   furniture:[...lounge,furnish('desk',.44,6.28,1.55,.65),furnish('chair',1.1,7.03,.52,.55),furnish('bed',8.42,.45,1.72,2.21),furnish('cabinet',11.36,.41,.54,2.18,90),furnish('table',8.75,6.05,1.35,1.15),furnish('chair',8.06,6.29,.54,.55),furnish('chair',10.16,6.29,.54,.55,180)],
   windows:[windowAt(1,0,5.6,0),windowAt(7.6,0,10.8,0),windowAt(0,6.2,0,8)]
 };
-type Example={name:string,scene:Scene,main:Point,relay:Point,probe:Point};
+type Example={name:string,scene:Scene,main:Point,relay:Point,probe:Point,placement?:{candidates:Candidate[],focus:Point}};
 export const examples:Record<string,Example>={
   apartment:{name:'普通公寓 · 单层',scene:apartmentScene,main:{x:2.7,y:2.1},relay:{x:5.5,y:5.7},probe:{x:9.1,y:2.2}},
   studio:{name:'开放式套房 · 单层',main:{x:1.2,y:3.2},relay:{x:4.5,y:2.6},probe:{x:6.5,y:1.3},scene:{
@@ -30,7 +31,10 @@ export const examples:Record<string,Example>={
     rooms:[room('客厅',0,0,5.5,4.2),room('餐厅',5.5,0,3.3,4.2),room('书房',8.8,0,3.7,4.2),room('卧室',12.5,0,4.5,4.2),room('走廊',0,4.2,17,1.8)],
     walls:[wall(5.5,0,5.5,4.2,'brick'),wall(8.8,0,8.8,4.2,'brick'),wall(12.5,0,12.5,4.2,'concrete'),wall(0,4.2,2,4.2,'brick'),door(2,4.2,3.2,4.2,'wood',true),wall(3.2,4.2,7.1,4.2,'brick'),door(7.1,4.2,8.1,4.2,'wood',true),wall(8.1,4.2,10.3,4.2,'brick'),door(10.3,4.2,11.3,4.2),wall(11.3,4.2,14.3,4.2,'brick'),door(14.3,4.2,15.3,4.2,'metal'),wall(15.3,4.2,17,4.2,'brick')]
   }},
-  loft:{name:'挑空 Loft · 夹层',main:{x:1.9,y:2},relay:{x:5.5,y:5.3,level:1},probe:{x:6.8,y:2},scene:{
+  loft:{name:'挑空 Loft · 夹层',main:{x:1.9,y:2},relay:{x:5.5,y:5.3,level:1},probe:{x:6.8,y:2},placement:{
+    candidates:[{x:1.9,y:2,label:'主路由 · 入户网线',ethernet:true},{x:4.75,y:3.15,label:'楼梯口插座',ethernet:false},
+      {x:5.5,y:5.3,level:1,label:'夹层书桌旁插座',ethernet:false}],focus:{x:6.75,y:5.37,level:1}
+  },scene:{
     width:9,depth:7,height:2.65,notes:['夹层只覆盖住宅后部。楼梯通向夹层平台，上下楼时请实测回程。'],
     furniture:[...lounge,furnish('island',6.2,1.62,1.6,.74),furnish('cabinet',5.18,.18,3.25,.61,180),furnish('table',6.25,5.18,1.45,.87),furnish('chair',6.6,4.5,.56,.57),furnish('chair',6.66,6.12,.56,.57,180),furnish('plant',3.1,5.56,.52,.56)],
     windows:[windowAt(.64,0,3.75,0,.34,2),windowAt(0,.72,0,3.28,.5,1.79),windowAt(5.56,0,7.95,0,.86,1.28)],

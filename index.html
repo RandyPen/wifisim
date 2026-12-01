@@ -76,6 +76,30 @@
     </div>
     <div id="point-readout" aria-live="polite"></div>
   </div>
+  <details id="placement" class="placement">
+    <summary>摆位约束与插座</summary>
+    <div class="placement-body">
+      <div class="placement-fields">
+        <label>设备<select id="placement-device"><option value="main">主路由</option><option value="relay">无线节点</option></select></label>
+        <label>位置规则<select id="placement-rule"><option value="free">自由试摆</option><option value="fixed">固定在当前位置</option><option value="candidates">仅在候选点摆放</option></select></label>
+        <label>天线离地高度（m）<input id="placement-height" type="number" min="0.1" step="0.05" inputmode="decimal"></label>
+      </div>
+      <div class="placement-checks">
+        <label><input type="checkbox" id="placement-height-lock"> 锁定高度</label>
+        <label id="placement-bearing-control"><input type="checkbox" id="placement-bearing-lock"> 锁定主路由朝向</label>
+        <label id="placement-wire-control"><input type="checkbox" id="placement-wire"> 候选点须有网口</label>
+      </div>
+      <p id="placement-location" class="placement-location"></p>
+      <div id="placement-candidates" class="placement-candidates"></div>
+      <form id="candidate-form" class="placement-fields">
+        <label>候选点名称<input id="candidate-name" maxlength="24" placeholder="例如楼梯口插座" required></label>
+        <label>现场条件<select id="candidate-access"><option value="power">有电源</option><option value="ethernet">有电源 + 网口</option></select></label>
+        <button id="candidate-arm" type="submit" class="quiet">在平面图标记</button>
+      </form>
+      <div class="placement-checks"><button id="candidate-cancel" type="button" class="quiet" hidden>取消标记</button><button id="placement-focus" type="button" class="quiet" hidden>查看夹层书桌测点</button></div>
+      <p id="placement-status" class="notice" role="status"></p>
+    </div>
+  </details>
 </section>
 </div>
 <section class="panel results" aria-labelledby="result-title">
