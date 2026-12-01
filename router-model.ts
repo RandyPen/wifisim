@@ -1,71 +1,80 @@
 import type {Point} from './radio';
+import {archerC7,routerProfiles} from './router-profile';
 
-export const c7CaseMm = {width:243, depth:160.6, height:32.5};
 type Vertex = [x:number, y:number, z:number];
 type Face = {vertices:Vertex[], color:string, details?:Face[]};
-const faces:Face[]=[];
-const caseSide=['#444a52','#383e45','#2d3239','#333940','#373d45','#414750','#535b63','#4f565e'];
-const halfWidth=c7CaseMm.width/2000, halfDepth=c7CaseMm.depth/2000;
-const lid=c7CaseMm.height/1000;
+function routerMesh(profile:typeof routerProfiles[number]){
+  const faces:Face[]=[];
+  const caseSide=['#444a52','#383e45','#2d3239','#333940','#373d45','#414750','#535b63','#4f565e'];
+  const [width,depth,height]=profile.dimensions;
+  const halfWidth=width/2000,halfDepth=depth/2000,lid=height/1000;
+  const low=lid*.185, shoulder=lid*.677;
 
-function connect(lower:Vertex[],upper:Vertex[],side:string|string[],top?:string){
-  const sides:Face[]=[];
-  for(let i=0;i<lower.length;i++){
-    const next=(i+1)%lower.length;
-    sides.push({vertices:[lower[i],lower[next],upper[next],upper[i]],color:typeof side==='string'?side:side[i]});
+  function connect(lower:Vertex[],upper:Vertex[],side:string|string[],top?:string){
+    const sides:Face[]=[];
+    for(let i=0;i<lower.length;i++){
+      const next=(i+1)%lower.length;
+      sides.push({vertices:[lower[i],lower[next],upper[next],upper[i]],color:typeof side==='string'?side:side[i]});
+    }
+    const cap:Face|undefined=top?{vertices:upper,color:top}:undefined;
+    faces.push(...sides);
+    if(cap) faces.push(cap);
+    return {sides,cap};
   }
-  const cap:Face|undefined=top?{vertices:upper,color:top}:undefined;
-  faces.push(...sides);
-  if(cap) faces.push(cap);
-  return {sides,cap};
-}
-function outline(z:number,inset=0):Vertex[]{
-  const w=halfWidth-inset,d=halfDepth-inset,cut=.017;
-  return [[-w+cut,-d,z],[w-cut,-d,z],[w,-d+cut,z],[w,d-cut,z],
-    [w-cut,d,z],[-w+cut,d,z],[-w,d-cut,z],[-w,-d+cut,z]];
-}
-function plate(x:number,y:number,z:number,w:number,d:number,color:string){
-  lidDetails.push({vertices:[[x,y,z],[x+w,y,z],[x+w,y+d,z],[x,y+d,z]],color});
-}
-function rearPort(x:number,z:number,w:number,h:number,color:string){
-  const y=halfDepth+.00012;
-  portDetails.push({vertices:[[x+w,y,z],[x,y,z],[x,y,z+h],[x+w,y,z+h]],color});
-}
-function ring(x:number,y:number,z:number,rx:number,ry=rx):Vertex[]{
-  return Array.from({length:8},(_,i)=>{
-    const angle=i*Math.PI/4;
-    return [x+rx*Math.cos(angle),y+ry*Math.sin(angle),z];
-  });
-}
+  function outline(z:number,inset=0):Vertex[]{
+    const w=halfWidth-inset,d=halfDepth-inset,cut=.017;
+    return [[-w+cut,-d,z],[w-cut,-d,z],[w,-d+cut,z],[w,d-cut,z],
+      [w-cut,d,z],[-w+cut,d,z],[-w,d-cut,z],[-w,-d+cut,z]];
+  }
+  function plate(x:number,y:number,z:number,w:number,d:number,color:string){
+    lidDetails.push({vertices:[[x,y,z],[x+w,y,z],[x+w,y+d,z],[x,y+d,z]],color});
+  }
+  function rearPort(x:number,z:number,w:number,h:number,color:string){
+    const y=halfDepth+.00012;
+    portDetails.push({vertices:[[x+w,y,z],[x,y,z],[x,y,z+h],[x+w,y,z+h]],color});
+  }
+  function ring(x:number,y:number,z:number,rx:number,ry=rx):Vertex[]{
+    return Array.from({length:8},(_,i)=>{
+      const angle=i*Math.PI/4;
+      return [x+rx*Math.cos(angle),y+ry*Math.sin(angle),z];
+    });
+  }
 
-connect(outline(0,.004),outline(.006), '#292e33');
-const portDetails:Face[]=[],lidDetails:Face[]=[];
-connect(outline(.006),outline(.022),caseSide).sides[4].details=portDetails;
-connect(outline(.022),outline(lid,.009),'#59616a','#343b44').cap!.details=lidDetails;
-for(const start of [-.096,.046]){
-  for(let i=0;i<9;i++) plate(start+i*.006,-.018,lid+.0001,.0026,.055,'#22282f');
-}
-plate(-.089,-.068,lid+.0002,.178,.017,'#262c32');
-for(let i=0;i<8;i++) plate(-.042+i*.012,-.061,lid+.0003,.0055,.0025,i<5?'#9bdabb':'#596c69');
-rearPort(-.075,.008,.014,.010,'#a9bbc3');
-rearPort(-.073,.010,.010,.006,'#101318');
-for(let i=0;i<5;i++){
-  const x=-.050+i*.019;
-  rearPort(x,.007,.015,.013,i===0?'#4b93c4':'#d8b455');
-  rearPort(x+.002,.009,.011,.009,'#171a20');
-}
-rearPort(.057,.009,.011,.010,'#101318');
+  connect(outline(0,.004),outline(low), '#292e33');
+  const portDetails:Face[]=[],lidDetails:Face[]=[];
+  connect(outline(low),outline(shoulder),caseSide).sides[4].details=portDetails;
+  connect(outline(shoulder),outline(lid,.009),'#59616a','#343b44').cap!.details=lidDetails;
+  const modern=profile.id!==archerC7.id;
+  for(const start of modern?[-.105,.017]:[-.096,.046]){
+    for(let i=0;i<(modern?13:9);i++) plate(start+i*.006,-.021,lid+.0001,.0026,.051,'#22282f');
+  }
+  plate(-.089,-halfDepth+.012,lid+.0002,.178,.015,'#262c32');
+  for(let i=0;i<8;i++) plate(-.042+i*.012,-halfDepth+.018,lid+.0003,.0055,.0025,i<5?'#9bdabb':'#596c69');
+  rearPort(-.075,low+.002,.014,.010,'#a9bbc3');
+  rearPort(-.073,low+.004,.010,.006,'#101318');
+  for(let i=0;i<5;i++){
+    const x=-.050+i*.019;
+    rearPort(x,low+.001,.015,.013,i===0?'#4b93c4':'#d8b455');
+    rearPort(x+.002,low+.003,.011,.009,'#171a20');
+  }
+  rearPort(.057,low+.003,.011,.010,'#101318');
 
-const antennaShades=['#22272d','#303740','#424b54','#57616c','#555d66','#414951','#333b43','#272c34'];
-for(const x of [-.091,0,.091]){
-  const splay=Math.sign(x)*.018;
-  connect(ring(x,.066,.020,.0085),ring(x,.066,.043,.0085),'#454e58','#353c44');
-  connect(ring(x,.066,.043,.0056,.009),ring(x+splay,.070,.156,.0035,.006),antennaShades);
-  connect(ring(x+splay,.070,.156,.0035,.006),ring(x+splay,.070,.160,.0025,.004),antennaShades,'#505962');
+  const antennaShades=['#22272d','#303740','#424b54','#57616c','#555d66','#414951','#333b43','#272c34'];
+  const rearCount=Math.min(profile.antennas,4);
+  const anchors=Array.from({length:rearCount},(_,i):[number,number]=>[(i/(rearCount-1)*2-1)*(halfWidth-.03),halfDepth-.014]);
+  if(profile.antennas===6) anchors.push([-halfWidth+.01,.007],[halfWidth-.01,.007]);
+  for(const [x,y] of anchors){
+    const tipX=x+Math.sign(x)*.014, tipY=y+.004;
+    connect(ring(x,y,shoulder,.0085),ring(x,y,lid+.011,.0085),'#454e58','#353c44');
+    connect(ring(x,y,lid+.011,.0056,.009),ring(tipX,tipY,lid+.123,.0035,.006),antennaShades);
+    connect(ring(tipX,tipY,lid+.123,.0035,.006),ring(tipX,tipY,lid+.127,.0025,.004),antennaShades,'#505962');
+  }
+  return faces;
 }
+const meshes=new Map(routerProfiles.map(profile=>[profile.id,routerMesh(profile)]));
 
-export function paintC7(
-  context:CanvasRenderingContext2D, project:(point:Point,z:number)=>Point,
+export function paintRouter(
+  id:string, context:CanvasRenderingContext2D, project:(point:Point,z:number)=>Point,
   camera:[x:number,y:number,z:number], azimuth:number, tilt:number
 ){
   const c=Math.cos(azimuth),s=Math.sin(azimuth), ct=Math.cos(tilt),st=Math.sin(tilt);
@@ -74,6 +83,8 @@ export function paintC7(
     return [c*dx-s*y,s*dx+c*y,dz];
   }
   const screen=([x,y,z]:Vertex)=>project({x,y},z);
+  const faces=meshes.get(id);
+  if(!faces) throw new Error(`未知路由器模型 ${id}。`);
   const projected=faces.map(face=>{
     const vertices=face.vertices.map(transform);
     const points=vertices.map(screen);

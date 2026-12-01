@@ -76,3 +76,7 @@ python benchmark_public.py pcd_rssi_toolbox.zip --out public-baseline.json
 数据来源是 Sporton [FR792923AA](https://fccid.io/TE7C7V5/Test-Report/TE7C7V5-RF-test-report-2-4GHz-1207-3665226.pdf) 和 [FR792923AB](https://fccid.io/TE7C7V5/Test-Report/TE7C7V5-RF-test-report-5GHz-1207-3665241.pdf) §1.1.2 与 Appendix C。报告提供偶极子类型、峰值增益与传导功率。三维角度分布用归一化的轴对称偶极子形包络近似，在水平面匹配峰值增益。Sionna RT 使用一个等效发射机，以总传导功率驱动该方向图，增益只计入一次；该配置不模拟三个端口的相位相关性、MIMO 或真实终端天线。
 
 普通公寓、Loft 的双频结果为 Sionna RT 2.2 产物，每个接收平面以 120000 个发射样本、0.5 m 网格求解。网页达标统计按各楼层离地 1.15 m 左右所求的样点，不代表实测覆盖率。
+
+## 其他 TP-Link 路由器
+
+Archer AX55 V4、AX73 V2 与 AXE75 V1 采用对应美版硬件的 FCC 测试数据。2.4 GHz 使用信道 6，5 GHz 使用信道 36，AXE75 的 6 GHz 使用信道 33。三个新型号均使用 HE20 MCS0 的总传导功率及非波束成形天线增益。页面按所选频段链接到对应实验报告。`solver-examples/catalog-apartment.json` 和 `solver-examples/catalog-loft.json` 用相同网格和采样设置保存这 14 组单路由结果。频段间或设备间比较应以这些实验配置为前提。

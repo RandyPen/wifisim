@@ -17,11 +17,13 @@ test('loads actual example data and separates floors and missing coverage sample
   expect(()=>parseTrace(loft,scene,'wrong','test')).toThrow();
 });
 
-import {archerC7,c7Channel} from './router-profile';
+import {archerC7,c7Channel,routerProfiles} from './router-profile';
 import c7A24 from './solver-examples/c7-apartment-24ghz.json';
 import c7A5 from './solver-examples/c7-apartment-5ghz.json';
 import c7L24 from './solver-examples/c7-loft-24ghz.json';
 import c7L5 from './solver-examples/c7-loft-5ghz.json';
+import catalogApartment from './solver-examples/catalog-apartment.json';
+import catalogLoft from './solver-examples/catalog-loft.json';
 
 test('C7 dual-band examples match the certified laboratory radio settings',()=>{
   for(const [house,band,result] of [['apartment',2.4,c7A24],['apartment',5,c7A5],['loft',2.4,c7L24],['loft',5,c7L5]] as const){
@@ -38,4 +40,29 @@ test('C7 dual-band examples match the certified laboratory radio settings',()=>{
     expect(Math.abs(sum-row.powerDbm)).toBeLessThan(.01);
   }
   expect(()=>rayTracePackage(examples.loft.scene,examples.loft.main,6,20,undefined,archerC7.id)).toThrow();
+});
+
+test('catalog results match each router and its supported bands in both demo homes',()=>{
+  for(const [home,results] of [['apartment',catalogApartment],['loft',catalogLoft]] as const){
+    const {scene,main}=examples[home];
+    const matched=new Set<string>();
+    for(const profile of routerProfiles.slice(1)) for(const band of [2.4,5,6] as const){
+      const channel=profile.channels[band];
+      const input=()=>rayTracePackage(scene,main,band,20,undefined,profile.id);
+      if(!channel){expect(input).toThrow();continue;}
+      const pack=input();
+      const run=results.find(result=>result.sceneId===pack.sceneId);
+      expect(run).toBeDefined();
+      expect(run!.deviceId).toBe(profile.id);
+      expect(run!.frequencyMHz).toBe(channel.frequencyMHz);
+      expect(pack.transmitter.powerDbm).toBe(channel.powerDbm);
+      const sum=10*Math.log10(channel.portPowerDbm.reduce((total,dbm)=>total+10**(dbm/10),0));
+      expect(Math.abs(sum-channel.powerDbm)).toBeLessThan(.02);
+      const trace=parseTrace(run,scene,pack.sceneId,'test');
+      expect(trace.complete).toBe(true);
+      expect(trace.points.some(point=>point.signal!==null)).toBe(true);
+      matched.add(pack.sceneId);
+    }
+    expect(matched.size).toBe(results.length);
+  }
 });

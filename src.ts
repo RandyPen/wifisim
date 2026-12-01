@@ -3,8 +3,8 @@ import {examples} from './examples';
 import {buildingCamera} from './camera';
 import {edgesOf,stairTread} from './structure';
 import {rayTracePackage,defaultAntenna,type AntennaInput} from './ray-export';
-import {archerC7,c7Channel} from './router-profile';
-import {c7CaseMm,paintC7} from './router-model';
+import {archerC7,routerProfile,routerProfiles} from './router-profile';
+import {paintRouter} from './router-model';
 import {parseTrace,traceFloor,summarizeTrace,type TraceResult,type TracePoint} from './trace-display';
 import apartmentTrace from './solver-examples/apartment-5ghz.json';
 import loftTrace from './solver-examples/loft-5ghz.json';
@@ -12,7 +12,12 @@ import c7Apartment24 from './solver-examples/c7-apartment-24ghz.json';
 import c7Apartment5 from './solver-examples/c7-apartment-5ghz.json';
 import c7Loft24 from './solver-examples/c7-loft-24ghz.json';
 import c7Loft5 from './solver-examples/c7-loft-5ghz.json';
-const exampleTraces:Record<string,{sceneId:string}[]>={apartment:[apartmentTrace,c7Apartment24,c7Apartment5],loft:[loftTrace,c7Loft24,c7Loft5]};
+import catalogApartment from './solver-examples/catalog-apartment.json';
+import catalogLoft from './solver-examples/catalog-loft.json';
+const exampleTraces:Record<string,{sceneId:string}[]>={
+  apartment:[apartmentTrace,c7Apartment24,c7Apartment5,...catalogApartment],
+  loft:[loftTrace,c7Loft24,c7Loft5,...catalogLoft]
+};
 import {csvHeader,parseMeasurements,sampleMeasurements,fitAndEvaluate,stats,validationReference,parsePredictions,type MetricKey,type Measurement,type EvaluationRow,type Packet} from './validation';
 import {chart,metricNames,modelColors} from './validation-chart';
 import publicBenchmark from './public-baseline.json';
@@ -34,7 +39,7 @@ let origin=initial.name;
 let band:Band=5, mode:Mode='single', view='building', mapTool='probe', power=20, target=-67;
 let main=initial.main, relay=initial.relay, probe=initial.probe;
 let antenna={...defaultAntenna};
-let device:typeof archerC7.id|undefined=archerC7.id;
+let device:string|undefined=archerC7.id;
 let project:(p:Point,z?:number)=>Point;
 let unproject:(p:Point)=>Point;
 let yaw=.70,sectionEnabled=false,sectionPosition=.55,interiorView=true,volumeEnabled=false,weakOnly=false;
@@ -49,7 +54,8 @@ let evaluated:EvaluationRow[]=[];
 let chartKeys:MetricKey[]=[];
 let evaluationModel:MetricKey='corrected',validationOverlay=false;
 let traceSummary:ReturnType<typeof summarizeTrace>=[];
-const selectedChannel=()=>device?c7Channel(band):undefined;
+const selectedRouter=()=>device?routerProfile(device):undefined;
+const selectedChannel=()=>selectedRouter()?.channels[band];
 const usedPower=()=>selectedChannel()?.powerDbm??power;
 const currentPackage=()=>rayTracePackage(scene,main,band,power,antenna,device);
 const activeTrace=()=>mode==='single'?traceResult:undefined;
@@ -103,7 +109,7 @@ function marker(p:Point,label:string,color:string,diamond=false,z=0){
 }
 function paintMainRouter(z:number,camera:[number,number,number]){
   if(!device) return;
-  paintC7(map,(point,height)=>project({x:main.x+point.x,y:main.y+point.y},z-.09+height),
+  paintRouter(device,map,(point,height)=>project({x:main.x+point.x,y:main.y+point.y},z-.09+height),
     camera,antenna.azimuth*Math.PI/180,antenna.tilt*Math.PI/180);
 }
 function floorCells(level:number){
@@ -492,16 +498,24 @@ function render(){
     : `共 ${floorCount} 层 · 本层高 ${numberText(floor.height)} m · 主路由在${floorName(scene,levelOf(main))}`;
 
   renderDoors();
-  const channel=selectedChannel();
+  const hardware=selectedRouter(),channel=hardware?.channels[band];
   el('router-evidence').hidden=!channel;
   el('generic-pattern').hidden=Boolean(device);
   const powerField=el<HTMLInputElement>('power');
   powerField.readOnly=Boolean(channel);powerField.value=String(usedPower());
-  const six=bands.querySelector<HTMLButtonElement>('[data-band="6"]')!;
-  six.disabled=Boolean(device);six.title=device?'Archer C7 只支持 2.4 GHz 和 5 GHz。':'';
-  if(channel){
-    el('router-metadata').textContent=`FCC ${archerC7.fccId} · 信道 ${channel.channel} · ${channel.mode} · ${channel.powerDbm} dBm 传导总功率 · ${channel.peakGainDbi} dBi 峰值增益`;
+  for(const button of bands.querySelectorAll<HTMLButtonElement>('[data-band]')){
+    const frequency=Number(button.dataset.band) as Band;
+    const unsupported=hardware&&!hardware.channels[frequency];
+    button.disabled=Boolean(unsupported);
+    button.title=unsupported?`${hardware.name} 不支持 ${frequency} GHz。`:'';
+  }
+  if(hardware&&channel){
+    el('router-metadata').textContent=`${hardware.standard} · FCC ${hardware.fccId} · 信道 ${channel.channel} · ${channel.mode} · ${channel.powerDbm} dBm 传导总功率 · ${channel.peakGainDbi} dBi 峰值增益`;
     const report=el<HTMLAnchorElement>('router-report');report.href=channel.source;report.title=channel.report;
+    const gainReport=el<HTMLAnchorElement>('router-gain-report');
+    gainReport.hidden=!channel.gainSource;
+    if(channel.gainSource) gainReport.href=channel.gainSource;
+    for(const link of document.querySelectorAll<HTMLAnchorElement>('[data-router-spec]')) link.href=hardware.manufacturer;
   }
   el('map-band').textContent=channel?`${band} GHz · ch ${channel.channel}`:band+' GHz';el('map-mode').textContent=config[mode];
   const room=levelOf(probe)===floorLevel?floor.rooms.find(r=>contains(r,probe)):undefined;
@@ -754,10 +768,14 @@ function grouped(root:HTMLElement,key:string,fn:(value:string)=>void){
     if(value) {fn(value);render();}
   });
 }
-grouped(bands,'band',v=>{if(!device||v!=='6') band=Number(v) as Band;});
-el<HTMLSelectElement>('router-profile').addEventListener('change',event=>{
-  device=(event.currentTarget as HTMLSelectElement).value===archerC7.id?archerC7.id:undefined;
-  if(device&&band===6) band=5;
+grouped(bands,'band',v=>{band=Number(v) as Band;});
+const routerPicker=el<HTMLSelectElement>('router-profile');
+routerPicker.replaceChildren(...routerProfiles.map(profile=>new Option(`${profile.name} · ${profile.standard}`,profile.id)),new Option('通用自订天线','generic'));
+routerPicker.value=archerC7.id;
+routerPicker.addEventListener('change',()=>{
+  const hardware=routerPicker.value==='generic'?undefined:routerProfile(routerPicker.value);
+  device=hardware?.id;
+  if(hardware&&!hardware.channels[band]) band=5;
   render();
 });
 grouped(modes,'mode',v=>mode=v as Mode);
@@ -878,23 +896,33 @@ const routerContext=routerCanvas.getContext('2d');
 if(!routerContext) throw new Error('当前浏览器无法显示路由器画布。');
 const routerView=routerContext;
 let routerYaw=2.7,routerDrag:{id:number,x:number}|undefined;
-el('router-size').textContent=`${c7CaseMm.width} × ${c7CaseMm.depth} × ${c7CaseMm.height} mm`;
 function drawRouterPreview(){
+  const hardware=selectedRouter();
+  if(!hardware) return;
   const {width,height}=routerCanvas.getBoundingClientRect();
   if(!width||!height) return;
   const dpi=Math.min(devicePixelRatio||1,2);
   routerCanvas.width=Math.round(width*dpi);routerCanvas.height=Math.round(height*dpi);
   routerView.scale(dpi,dpi);
-  const scale=Math.min(width/.36,height/.32),sin=Math.sin(routerYaw),cos=Math.cos(routerYaw), pitch=.52;
-  const baseY=height/2+scale*.077;
+  const scale=Math.min(width/.39,height/.35),sin=Math.sin(routerYaw),cos=Math.cos(routerYaw), pitch=.52;
+  const baseY=height/2+scale*.084;
   const shadow=routerView.createRadialGradient(0,0,.01,0,0,.13);
   shadow.addColorStop(0,'#13294132');shadow.addColorStop(1,'#13294100');
   routerView.save();routerView.translate(width/2,baseY);routerView.scale(scale,scale*.33);
   routerView.fillStyle=shadow;routerView.fillRect(-.13,-.13,.26,.26);routerView.restore();
-  paintC7(routerView,(p,z)=>({x:width/2+scale*(cos*p.x-sin*p.y),y:baseY+scale*(pitch*(sin*p.x+cos*p.y)-z)}),[sin,cos,pitch],0,0);
+  paintRouter(hardware.id,routerView,(p,z)=>({x:width/2+scale*(cos*p.x-sin*p.y),y:baseY+scale*(pitch*(sin*p.x+cos*p.y)-z)}),[sin,cos,pitch],0,0);
 }
 function rotateRouter(delta:number){routerYaw=(routerYaw+delta)%(2*Math.PI);drawRouterPreview();}
-el('show-router').addEventListener('click',()=>{routerDialog.showModal();drawRouterPreview();});
+el('show-router').addEventListener('click',()=>{
+  const hardware=selectedRouter();
+  if(!hardware) return;
+  el('router-title').textContent=hardware.name;
+  el('router-size').textContent=hardware.dimensions.join(' × ')+' mm';
+  el('router-description').textContent=`拖动模型查看 ${hardware.antennas} 根外置天线、前面板和背面接口。`;
+  routerCanvas.setAttribute('aria-label',hardware.name+' 三维外观');
+  routerYaw=2.7;
+  routerDialog.showModal();drawRouterPreview();
+});
 el('router-left').addEventListener('click',()=>rotateRouter(-Math.PI/4));
 el('router-right').addEventListener('click',()=>rotateRouter(Math.PI/4));
 routerCanvas.addEventListener('pointerdown',event=>{

@@ -1,7 +1,7 @@
 import {contains,doorOf,elevations,floorName,floorsOf,levelOf,type Band,type Footprint,type Point,type Scene,type SolidMaterial} from './radio';
 import {partitionWall} from './interior';
 import {edgesOf} from './structure';
-import {archerC7,c7Channel} from './router-profile';
+import {routerProfile} from './router-profile';
 
 type Vertex=[number,number,number];
 type Mesh={name:string,material:string,thickness:number,vertices:Vertex[],faces:Vertex[]};
@@ -35,9 +35,10 @@ function floorRegions(rooms:Footprint[],holes:Footprint[]){
 
 export type AntennaInput={pattern:'iso'|'dipole'|'tr38901',azimuth:number,tilt:number};
 export const defaultAntenna:AntennaInput={pattern:'iso',azimuth:0,tilt:0};
-export function rayTracePackage(scene:Scene,ap:Point,band:Band,power:number,antenna=defaultAntenna,device?:typeof archerC7.id){
-  const preset=device===archerC7.id?c7Channel(band):undefined;
-  if(device&&!preset) throw new Error('Archer C7 V5 支持 2.4 GHz 和 5 GHz。');
+export function rayTracePackage(scene:Scene,ap:Point,band:Band,power:number,antenna=defaultAntenna,device?:string){
+  const hardware=device?routerProfile(device):undefined;
+  const preset=hardware?.channels[band];
+  if(hardware&&!preset) throw new Error(`${hardware.name} 不支持 ${band} GHz。`);
   if(preset) power=preset.powerDbm;
   const levels=floorsOf(scene),height=elevations(scene),meshes=new Map<string,Mesh>();
   const quad=(material:string,thickness:number,vertices:Vertex[])=>{
@@ -101,7 +102,7 @@ export function rayTracePackage(scene:Scene,ap:Point,band:Band,power:number,ante
   for(let i=0;i<identity.length;i++) hash=Math.imul(hash^identity.charCodeAt(i),16777619);
   return {
     format:'wifisim-sionna-v1',sceneId:(hash>>>0).toString(16).padStart(8,'0'),lengthUnit:'m',bandGHz:band,frequencyMHz:preset?.frequencyMHz,
-    device:preset?{id:archerC7.id,name:archerC7.name,fccId:archerC7.fccId,...preset}:undefined,
+    device:hardware&&preset?{id:hardware.id,name:hardware.name,fccId:hardware.fccId,...preset}:undefined,
     transmitter:{position:[ap.x,ap.y,height[levelOf(ap)]+(ap.antennaHeight??1.3)],powerDbm:power,antenna:{pattern:preset?'certified_gain_envelope':antenna.pattern,orientation,peakGainDbi:preset?.peakGainDbi}},
     bounds:[scene.width,scene.depth],levels:levels.map((floor,i)=>({
       name:floorName(scene,i),elevation:height[i],height:floor.height,rooms:floor.rooms
