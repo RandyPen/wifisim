@@ -36,7 +36,7 @@
     <div class="segments" id="bands" role="group" aria-label="模拟频段">
       <button type="button" data-band="2.4" aria-pressed="false">2.4 GHz</button><button type="button" data-band="5" aria-pressed="true">5 GHz</button><button type="button" data-band="6" aria-pressed="false">6 GHz</button>
     </div>
-    <div id="router-evidence" class="router-evidence"><div id="router-metadata"></div><a id="router-report" target="_blank" rel="noopener noreferrer">实验报告</a><a href="https://www.tp-link.com/us/home-networking/wifi-router/archer-c7/" target="_blank" rel="noopener noreferrer">产品规格</a></div>
+    <div id="router-evidence" class="router-evidence"><div id="router-metadata"></div><a id="router-report" target="_blank" rel="noopener noreferrer">实验报告</a><a href="https://www.tp-link.com/us/home-networking/wifi-router/archer-c7/" target="_blank" rel="noopener noreferrer">产品规格</a><button type="button" id="show-router" class="quiet" aria-haspopup="dialog">查看路由器 3D</button></div>
     <div class="field-label">组网方案</div>
     <div id="modes" class="mode-list">
       <button type="button" data-mode="single" aria-pressed="true"><span class="mode-icon">◉</span><span>单路由器</span><i></i></button>
@@ -124,6 +124,12 @@
   </details>
 </section>
 </main>
+<dialog id="router-dialog" aria-labelledby="router-title">
+  <div class="dialog-head"><div><h2 id="router-title">TP-Link Archer C7 V5</h2><p>拖动模型可以查看前面板、三根外置天线和背面接口。</p></div><button type="button" class="close" data-close="router-dialog" aria-label="关闭">×</button></div>
+  <canvas id="router-canvas" aria-label="TP-Link Archer C7 V5 三维外观"></canvas>
+  <div class="router-toolbar"><strong id="router-size" aria-label="机身尺寸"></strong><div role="group" aria-label="旋转路由器"><button type="button" id="router-left" class="quiet">向左转</button><button type="button" id="router-right" class="quiet">向右转</button></div></div>
+  <p class="dialog-note">机身按公开尺寸绘制，天线长度和外观细节为近似示意。<a href="https://www.tp-link.com/us/home-networking/wifi-router/archer-c7/" target="_blank" rel="noopener noreferrer">TP-Link 产品规格</a></p>
+</dialog>
 <dialog id="photo-dialog"><form id="photo-form">
   <div class="dialog-head"><div><h2>用 Kimi 建立户型</h2><p>上传多角度照片并提供已知尺寸，生成带门窗、楼梯和可见家具的3D草模。多层请按上传顺序注明楼层，并补拍楼梯和挑空。</p></div><button type="button" class="close" data-close="photo-dialog" aria-label="关闭">×</button></div>
   <div class="pickers"><label class="quiet file-label">手机拍照<input id="camera" type="file" accept="image/*" capture="environment"></label><label class="quiet file-label">选择照片<input id="photos" type="file" accept="image/*" multiple></label></div>

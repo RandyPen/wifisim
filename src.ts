@@ -4,6 +4,7 @@ import {buildingCamera} from './camera';
 import {edgesOf,stairTread} from './structure';
 import {rayTracePackage,defaultAntenna,type AntennaInput} from './ray-export';
 import {archerC7,c7Channel} from './router-profile';
+import {c7CaseMm,paintC7} from './router-model';
 import {parseTrace,traceFloor,summarizeTrace,type TraceResult,type TracePoint} from './trace-display';
 import apartmentTrace from './solver-examples/apartment-5ghz.json';
 import loftTrace from './solver-examples/loft-5ghz.json';
@@ -99,6 +100,11 @@ function marker(p:Point,label:string,color:string,diamond=false,z=0){
   const width=map.measureText(label).width+12;
   map.fillStyle='#142b3e';map.beginPath();map.roundRect(pin.x-width/2,pin.y-28,width,16,4);map.fill();
   map.fillStyle='#edf8ff';map.fillText(label,pin.x,pin.y-20);
+}
+function paintMainRouter(z:number,camera:[number,number,number]){
+  if(!device) return;
+  paintC7(map,(point,height)=>project({x:main.x+point.x,y:main.y+point.y},z-.09+height),
+    camera,antenna.azimuth*Math.PI/180,antenna.tilt*Math.PI/180);
 }
 function floorCells(level:number){
   if(floorHeat[level]) return floorHeat[level];
@@ -338,14 +344,15 @@ function paintBuilding(w:number,h:number){
       map.fill();map.strokeStyle='#fff';map.lineWidth=1.5;map.stroke();
     }
   }
-  const mainZ=elevation[levelOf(main)],relayZ=elevation[levelOf(relay)];
+  const mainZ=elevation[levelOf(main)]+(main.antennaHeight??1.3),relayZ=elevation[levelOf(relay)]+1.3;
   if(mode!=='single'){
     map.setLineDash([5,4]);
-    line(project(main,mainZ+1.3),project(relay,relayZ+1.3),'#e9c38c',1.5);
+    line(project(main,mainZ),project(relay,relayZ),'#e9c38c',1.5);
     map.setLineDash([]);
-    marker(relay,'无线节点','#f6b154',true,relayZ+1.3);
+    marker(relay,'无线节点','#f6b154',true,relayZ);
   }
-  marker(main,'主路由','#54a4ff',false,mainZ+1.3);
+  paintMainRouter(mainZ,[vx,vy,.42]);
+  marker(main,'主路由','#54a4ff',false,mainZ);
 }
 function draw(){
   const {width:w,height:h}=canvas.getBoundingClientRect();
@@ -426,7 +433,11 @@ function draw(){
     }
     if(levelOf(relay)===floorLevel) marker(relay,'无线节点','#f6b154',true);
   }
-  if(levelOf(main)===floorLevel) marker(main,'主路由','#54a4ff');
+  if(levelOf(main)===floorLevel){
+    const z=main.antennaHeight??1.3;
+    if(iso) paintMainRouter(z,[-bx,ax,(ay*(-bx)+by*ax)/.72]);
+    marker(main,'主路由','#54a4ff',false,iso&&device?z:0);
+  }
   if(levelOf(probe)===floorLevel&&inside(probe)){
     const p=project(probe);map.beginPath();map.arc(p.x,p.y,6,0,2*Math.PI);
     map.strokeStyle='#fff';map.lineWidth=2;map.stroke();
@@ -862,6 +873,42 @@ el<HTMLInputElement>('rt-import').addEventListener('change',async event=>{
   }catch(error){el('rt-status').textContent=error instanceof Error?error.message:'无法导入射线追踪结果。';}
 });
 for(const button of document.querySelectorAll<HTMLButtonElement>('[data-close]')) button.addEventListener('click',()=>el<HTMLDialogElement>(button.dataset.close!).close());
+const routerDialog=el<HTMLDialogElement>('router-dialog'),routerCanvas=el<HTMLCanvasElement>('router-canvas');
+const routerContext=routerCanvas.getContext('2d');
+if(!routerContext) throw new Error('当前浏览器无法显示路由器画布。');
+const routerView=routerContext;
+let routerYaw=2.7,routerDrag:{id:number,x:number}|undefined;
+el('router-size').textContent=`${c7CaseMm.width} × ${c7CaseMm.depth} × ${c7CaseMm.height} mm`;
+function drawRouterPreview(){
+  const {width,height}=routerCanvas.getBoundingClientRect();
+  if(!width||!height) return;
+  const dpi=Math.min(devicePixelRatio||1,2);
+  routerCanvas.width=Math.round(width*dpi);routerCanvas.height=Math.round(height*dpi);
+  routerView.scale(dpi,dpi);
+  const scale=Math.min(width/.36,height/.32),sin=Math.sin(routerYaw),cos=Math.cos(routerYaw), pitch=.52;
+  const baseY=height/2+scale*.077;
+  const shadow=routerView.createRadialGradient(0,0,.01,0,0,.13);
+  shadow.addColorStop(0,'#13294132');shadow.addColorStop(1,'#13294100');
+  routerView.save();routerView.translate(width/2,baseY);routerView.scale(scale,scale*.33);
+  routerView.fillStyle=shadow;routerView.fillRect(-.13,-.13,.26,.26);routerView.restore();
+  paintC7(routerView,(p,z)=>({x:width/2+scale*(cos*p.x-sin*p.y),y:baseY+scale*(pitch*(sin*p.x+cos*p.y)-z)}),[sin,cos,pitch],0,0);
+}
+function rotateRouter(delta:number){routerYaw=(routerYaw+delta)%(2*Math.PI);drawRouterPreview();}
+el('show-router').addEventListener('click',()=>{routerDialog.showModal();drawRouterPreview();});
+el('router-left').addEventListener('click',()=>rotateRouter(-Math.PI/4));
+el('router-right').addEventListener('click',()=>rotateRouter(Math.PI/4));
+routerCanvas.addEventListener('pointerdown',event=>{
+  if(event.button!==0) return;
+  routerCanvas.setPointerCapture(event.pointerId);
+  routerDrag={id:event.pointerId,x:event.clientX};
+});
+routerCanvas.addEventListener('pointermove',event=>{
+  if(routerDrag?.id!==event.pointerId) return;
+  rotateRouter((event.clientX-routerDrag.x)*.012);
+  routerDrag.x=event.clientX;
+});
+routerCanvas.addEventListener('lostpointercapture',()=>{routerDrag=undefined;});
+new ResizeObserver(drawRouterPreview).observe(routerCanvas);
 const edit=el<HTMLDialogElement>('edit-dialog');
 el('edit').addEventListener('click',()=>{
   const {width,depth,height,rooms,walls,notes,upperFloors,furniture,windows}=scene;
