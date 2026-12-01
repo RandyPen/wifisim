@@ -41,12 +41,14 @@
       <button type="button" data-mode="repeater" aria-pressed="false"><span class="mode-icon">◧</span><span>路由器 + 中继器</span><i></i></button>
       <button type="button" data-mode="mesh" aria-pressed="false"><span class="mode-icon">◇</span><span>双节点无线 Mesh</span><i></i></button>
     </div>
-    <details id="doors"><summary>门状态与衰减</summary><div id="door-list" class="door-list"></div></details>
-    <details><summary>发射功率与实测校准</summary><div class="advanced">
+    <details id="doors"><summary>门状态与材质</summary><div id="door-list" class="door-list"></div></details>
+    <details><summary>发射功率与天线方向</summary><div class="advanced">
       <label>发射功率 <input id="power" type="number" min="0" max="30" value="20" aria-label="发射功率"> dBm</label>
       <label>目标信号 <input id="target" type="number" min="-90" max="-40" value="-67" aria-label="目标信号"> dBm</label>
-      <label>当前位置实测 <input id="measurement" type="number" min="-110" max="-15" placeholder="−65" aria-label="当前位置实测 RSSI"> dBm</label>
-      <button type="button" class="quiet" id="calibrate">记录校准点</button><button type="button" class="quiet" id="validate-reading">记录验证点</button><button type="button" class="quiet" id="clear-readings">清除本频段记录</button><span id="cal-status" role="status"></span><span class="cal-help">用同一终端连接主路由，在地图上选点。请把部分测点留作验证。</span>
+      <label>天线参考模型 <select id="antenna"><option value="iso">各向同性</option><option value="dipole">偶极子</option><option value="tr38901">3GPP 定向单元</option></select></label>
+      <label>方位 <input id="antenna-azimuth" type="number" min="-180" max="180" value="0"> °</label>
+      <label>俯仰 <input id="antenna-tilt" type="number" min="-90" max="90" value="0"> °</label>
+      <span class="cal-help">这里是通用天线。发射功率填天线增益施加前的数值。产品方向图和 EIRP 可查厂商或认证资料。<a href="https://help.ui.com/hc/en-us/articles/115005212927-AP-Antenna-Radiation-Patterns" target="_blank" rel="noopener noreferrer">UniFi 方向图</a></span>
     </div></details>
   </section>
 </aside>
@@ -54,7 +56,7 @@
   <div class="viewer-toolbar"><div><h2>覆盖工作台</h2><span id="scene-meta"></span></div>
   <div class="view-controls"><label id="floor-control" hidden>楼层 <select id="floors" aria-label="选择楼层"></select></label><div id="views" class="views" role="group" aria-label="视图"><button type="button" data-view="building" aria-pressed="true">整栋 3D</button><button type="button" data-view="3d" aria-pressed="false">单层 3D</button><button type="button" data-view="2d" aria-pressed="false">平面</button></div></div></div>
   <div class="viewport" id="viewport"><canvas id="map" aria-label="户型与预测热图"></canvas>
-    <div class="map-status"><span id="map-band">5 GHz</span><span id="map-mode">单路由器</span></div>
+    <div class="map-status"><span id="map-band">5 GHz</span><span id="map-mode">单路由器</span><span id="solver-status"></span></div>
     <div class="map-legend" id="map-legend"><span>信号强度</span><div class="gradient"></div><div class="legend-scale"><span>−90</span><span>−50 dBm</span></div></div>
     <div id="building-controls" class="building-controls"><button type="button" id="rotate-left" aria-label="向左旋转模型">↶</button><button type="button" id="rotate-right" aria-label="向右旋转模型">↷</button></div>
     <div id="residual-legend" class="map-legend residual-legend" hidden><span>预测减参考</span><div><i></i> 低估　<i></i> 高估</div><span>点越大，偏差越大</span></div>
@@ -74,16 +76,16 @@
 </section>
 </div>
 <section class="panel results" aria-labelledby="result-title">
-  <div class="result-heading"><div><h2 id="result-title"><span class="step">3</span> 选购与摆放</h2><p id="recommendation"></p></div><div class="result-actions"><button type="button" class="quiet" id="optimize">寻找无线节点位置</button><button type="button" class="quiet" id="open-advice">问 Kimi 怎么买</button></div></div>
+  <div class="result-heading"><div><h2 id="result-title"><span class="step">3</span> 选购与摆放</h2><p id="recommendation"></p></div><div class="result-actions"><button type="button" class="quiet" id="show-ray-tools">准备射线追踪</button><button type="button" class="quiet" id="open-advice">问 Kimi 怎么买</button></div></div>
   <div class="result-grid" id="result-grid"></div>
   <p class="method" id="method"></p>
   <details class="model-details" id="ray-trace"><summary>用 Sionna RT 做三维射线追踪</summary>
-    <p>导出带米制尺寸、楼板开口、门窗、墙体材料和主路由位置的场景。在已安装 Sionna RT 2.2 的电脑上计算反射、透射与绕射，然后导回各高度的信号样点。</p>
+    <p>导出米制户型、主路由位置、功率和天线配置。在已安装 Sionna RT 2.2 的电脑上计算反射、透射与绕射，然后导回各高度的信号样点。普通公寓和 Loft 自带 5 GHz 单路由结果。</p>
     <div class="trace-actions"><button type="button" class="quiet" id="rt-export">导出射线追踪场景</button><a class="quiet" href="/run_sionna.py" download="run_sionna.py">下载运行脚本</a><label class="quiet file-label">导入射线追踪结果<input type="file" id="rt-import" accept=".json,application/json"></label></div>
     <code class="trace-command">python run_sionna.py wifisim-sionna.json --json wifisim-rt-result.json</code>
     <p id="rt-status" class="notice" role="status"></p>
   </details>
-  <details class="model-details"><summary>这些覆盖数字有多准？</summary><p>当前模型没有经过住房实测验证，没有可靠的通用误差范围。预测考虑空间距离、墙材、门的状态与材质、楼板、挑空和无线回程。它用直线路径估算，无法计算绕射、反射和邻网干扰，也无法预测实际网速。楼板材料和楼梯附近尤其值得现场核对。</p><p>在「发射功率与实测校准」中录入实测 RSSI，分别以同层和跨层点校准。将其他点留作验证，页面会报告验证点的平均绝对误差。</p></details>
+  <details class="model-details"><summary>这些覆盖数字有多准？</summary><p>主视图使用 Sionna RT 的计算样点。材料、楼板与天线参数的误差会影响结果，住宅精度仍需用现场 RSSI 验证。中继和 Mesh 尚缺少接入与回程的联合求解。</p><p>「科学验证」可导入实测点，也保留距离衰减模型做对照。</p></details>
 </section>
 <section class="panel experiment" aria-labelledby="experiment-title">
   <div class="experiment-head">
@@ -140,10 +142,10 @@
   <div class="dialog-actions"><button class="primary" type="submit">应用户型</button></div>
 </form></dialog>
 <dialog id="advice-dialog"><form id="advice-form">
-  <div class="dialog-head"><div><h2>问 Kimi 怎么买</h2><p>按当前仿真结果和你的预算，生成采购规格与摆放建议。</p></div><button type="button" class="close" data-close="advice-dialog" aria-label="关闭">×</button></div>
+  <div class="dialog-head"><div><h2>问 Kimi 怎么买</h2><p>结合你的预算和可用的射线追踪结果，生成选购与实测建议。</p></div><button type="button" class="close" data-close="advice-dialog" aria-label="关闭">×</button></div>
   <label>预算与使用需求<textarea id="needs" maxlength="1000" rows="3" placeholder="例如：预算新台币 4,000 元、书房要开视讯、不方便走网线。"></textarea></label>
   <div class="credential-row"><label>Kimi 开放平台 API Key<input id="advice-key" type="password" autocomplete="off" required placeholder="输入 API Key"></label><label>账号地区<select id="advice-region"><option value="cn">中国站</option><option value="global">国际站</option></select></label></div>
-  <p class="dialog-note">生成时只发送当前频段的仿真摘要与你填写的需求。调用可能产生费用。</p>
+  <p class="dialog-note">生成时只发送可用的射线追踪摘要与填写的需求。调用可能产生费用。</p>
   <p id="advice-status" class="notice" role="status"></p>
   <p id="advice-text" class="advice-text" aria-live="polite" hidden></p>
   <div class="dialog-actions"><button type="submit" class="primary" id="ask-kimi">生成选购建议</button></div>

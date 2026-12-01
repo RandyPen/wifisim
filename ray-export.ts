@@ -32,7 +32,9 @@ function floorRegions(rooms:Footprint[],holes:Footprint[]){
   return result;
 }
 
-export function rayTracePackage(scene:Scene,ap:Point,band:Band,power:number){
+export type AntennaInput={pattern:'iso'|'dipole'|'tr38901',azimuth:number,tilt:number};
+export const defaultAntenna:AntennaInput={pattern:'iso',azimuth:0,tilt:0};
+export function rayTracePackage(scene:Scene,ap:Point,band:Band,power:number,antenna=defaultAntenna){
   const levels=floorsOf(scene),height=elevations(scene),meshes=new Map<string,Mesh>();
   const quad=(material:string,thickness:number,vertices:Vertex[])=>{
     const key=material+'-'+thickness;
@@ -87,19 +89,21 @@ export function rayTracePackage(scene:Scene,ap:Point,band:Band,power:number){
   const ceilingRooms=levels.flatMap(floor=>floor.rooms);
   slab(0,height.at(-1)!,ceilingRooms,[]);
   const meshList=[...meshes.values()];
-  const identity=JSON.stringify([band,power,ap.x,ap.y,height[levelOf(ap)]+(ap.antennaHeight??1.3),meshList]);
+  const orientation=[antenna.azimuth*Math.PI/180,antenna.tilt*Math.PI/180,0];
+  const profile=antenna.pattern==='iso'&&antenna.azimuth===0&&antenna.tilt===0?[]:[antenna.pattern,...orientation];
+  const identity=JSON.stringify([band,power,ap.x,ap.y,height[levelOf(ap)]+(ap.antennaHeight??1.3),meshList,...profile]);
   let hash=2166136261;
   for(let i=0;i<identity.length;i++) hash=Math.imul(hash^identity.charCodeAt(i),16777619);
   return {
     format:'wifisim-sionna-v1',sceneId:(hash>>>0).toString(16).padStart(8,'0'),lengthUnit:'m',bandGHz:band,
-    transmitter:{position:[ap.x,ap.y,height[levelOf(ap)]+(ap.antennaHeight??1.3)],powerDbm:power},
+    transmitter:{position:[ap.x,ap.y,height[levelOf(ap)]+(ap.antennaHeight??1.3)],powerDbm:power,antenna:{pattern:antenna.pattern,orientation}},
     bounds:[scene.width,scene.depth],levels:levels.map((floor,i)=>({
       name:floorName(scene,i),elevation:height[i],height:floor.height,rooms:floor.rooms
     })),
     assumptions:[
       'Exterior and ceiling are modeled as concrete defaults. Review dimensions and materials against site measurements.',
       'Walls use thin radio surfaces with material thickness; furniture and stair treads are visual only.',
-      'Main router only, isotropic transmitter. 2.4 / 5 / 6 GHz are representative frequencies, not channel selection.'
+      'Main router only, generic antenna pattern, not a named device model. Grid mode uses nominal frequency; validation uses the selected channel.'
     ],
     meshes:meshList
   };

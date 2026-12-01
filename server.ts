@@ -23,23 +23,23 @@ export async function kimiRequest(request:Request, action:'reconstruct'|'advise'
     if(length>maxBytes){await reader.cancel();return fail('照片超过本次处理上限。',413);}
     raw+=decoder.decode(value,{stream:true});
   }
-  let input:{photos?:unknown,description?:unknown,region?:unknown,metrics?:unknown,floors?:unknown,mainFloor?:unknown,nodeFloor?:unknown};
+  let input:{photos?:unknown,description?:unknown,region?:unknown,radio?:unknown,mainFloor?:unknown,nodeFloor?:unknown};
   try{input=JSON.parse(raw+decoder.decode());}catch{return fail('请求格式无效。',400);}
   if(!input||(input.region!=='cn'&&input.region!=='global')) return fail('请选择 Kimi 账号地区。',400);
   if(typeof input.description!=='string'||input.description.length>1000) return fail('说明须在 1000 字以内。',400);
   if(action==='reconstruct'&&(!Array.isArray(input.photos)||!input.photos.length||input.photos.length>6||input.photos.some(p=>typeof p!=='string'||!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(p)))) return fail('请提交 1–6 张浏览器可解码的照片。',400);
-  if(action==='advise'&&(!Array.isArray(input.metrics)||input.metrics.length!==6||input.metrics.some(n=>typeof n!=='number'||!Number.isFinite(n)))) return fail('仿真结果格式无效。',400);
-  const isPercent=(n:unknown)=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=100;
   const isFloorName=(n:unknown)=>typeof n==='string'&&n.length>0&&n.length<=50;
-  if(action==='advise'&&input.floors!==undefined&&(
-    !Array.isArray(input.floors)||!input.floors.length||input.floors.length>4||
-    input.floors.some(f=>!f||!isFloorName(f.name)||!Array.isArray(f.coverage)||f.coverage.length!==3||!f.coverage.every(isPercent))||
-    !isFloorName(input.mainFloor)||!isFloorName(input.nodeFloor)
-  )) return fail('楼层摘要格式无效。',400);
-  const system=action==='reconstruct'?reconstructionPrompt:'你是家庭 WiFi 采购顾问。根据浏览器计算的预测覆盖、回程和用户需求，建议先做什么、购买数量、应核对哪些规格，以及到家怎么验证。覆盖率是预测面积比例，不代表吞吐量。可建议先移动现有路由器再决定购买。比较各楼层的预测盲区，回程偏弱时建议实测楼梯口并核对网口。相同摆位与射频假设下中继和 Mesh 的覆盖估算相同。不要编造产品、价格、实测信息或承诺。输出 JSON 对象 {"advice":"至多 400 字的中文建议，使用短段落"}。';
+  const radio=input.radio as {band:number,target:number,source?:string,floors?:{name:string,good:number,total:number,missing:number}[]}|undefined;
+  if(action==='advise'&&(
+    !radio||![2.4,5,6].includes(radio.band)||!Number.isFinite(radio.target)||radio.target < -90||radio.target > -40||
+    !Array.isArray(radio.floors)||radio.floors.length>4||
+    radio.floors.some(f=>!f||!isFloorName(f.name)||![f.good,f.total,f.missing].every(n=>Number.isInteger(n)&&n>=0)||f.good+f.missing>f.total)||
+    (radio.source!==undefined&&!isFloorName(radio.source))||!isFloorName(input.mainFloor)||!isFloorName(input.nodeFloor)
+  )) return fail('射线追踪摘要格式无效。',400);
+  const system=action==='reconstruct'?reconstructionPrompt:'你是家庭 WiFi 采购顾问。依据用户需求给出应核对的设备规格、摆放与实测建议。提供的射线追踪是主路由单发射机样点统计，不能推知 Mesh、中继、无线回程或吞吐。若无有效射线追踪数据，请只给核对清单和测量建议。不要编造产品、价格或实测信息。输出 JSON 对象 {"advice":"至多 400 字，使用短段落"}。';
   const prompt=action==='reconstruct'
     ? [{type:'text',text:'用户提供的尺寸和方向备注（可为空）：'+input.description},...(input.photos as string[]).map(url=>({type:'image_url',image_url:{url}}))]
-    : [{type:'text',text:JSON.stringify({needs:input.description,metrics:input.metrics,perFloor:input.floors,routerFloor:input.mainFloor,nodeFloor:input.nodeFloor,metricOrder:['频段 GHz','RSSI 目标 dBm','单路由达标百分比','中继达标百分比','Mesh 达标百分比','5 GHz 回程 dBm']})}];
+    : [{type:'text',text:JSON.stringify({needs:input.description,radio,routerFloor:input.mainFloor,nodeFloor:input.nodeFloor})}];
   try{
     const upstream=await fetch(baseUrls[input.region]+'/chat/completions',{
       method:'POST',signal:AbortSignal.any([request.signal,AbortSignal.timeout(90000)]),

@@ -92,9 +92,12 @@ def main():
     with tempfile.TemporaryDirectory(prefix="wifisim-rt-") as temp:
         scene = load_scene(str(to_mitsuba(content["meshes"], Path(temp))), merge_shapes=False)
         scene.frequency = content["bandGHz"] * 1e9
-        scene.tx_array = PlanarArray(num_rows=1, num_cols=1, pattern="iso", polarization="V")
         ap = content["transmitter"]
-        scene.add(Transmitter(name="main_router", position=ap["position"], power_dbm=ap["powerDbm"]))
+        # Packs saved before antenna input used an isotropic transmitter.
+        antenna = ap.get("antenna", {"pattern": "iso", "orientation": [0, 0, 0]})
+        scene.tx_array = PlanarArray(num_rows=1, num_cols=1, pattern=antenna["pattern"], polarization="V")
+        scene.add(Transmitter(name="main_router", position=ap["position"], power_dbm=ap["powerDbm"],
+                              orientation=antenna["orientation"]))
         if args.verify:
             exact_predictions(scene, content, args.verify, args.samples)
             return
@@ -121,12 +124,13 @@ def main():
                             continue
                         dbm = float(10 * np.log10(watts * 1000)) if watts > 0 else ""
                         writer.writerow([floor["name"], float(x), float(y), z, dbm])
-                        if args.json and watts > 0:
-                            display_points.append([round(float(x), 3), round(float(y), 3), round(z, 3), round(dbm, 2)])
+                        if args.json:
+                            signal = round(dbm, 2) if watts > 0 else None
+                            display_points.append([round(float(x), 4), round(float(y), 4), round(z, 4), signal])
         print(f"Wrote {args.out}")
     if args.json:
-        result = {"format": "wifisim-sionna-result-v1", "sceneId": content["sceneId"],
-                  "points": display_points}
+        result = {"format": "wifisim-sionna-result-v2", "sceneId": content["sceneId"],
+                  "step": args.step, "samples": args.samples, "points": display_points}
         args.json.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         print(f"Wrote {args.json}")
 

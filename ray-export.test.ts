@@ -34,3 +34,11 @@ test('rotated furnishings remain within their declared footprint',()=>{
   expect(boxes.length).toBeGreaterThan(5);
   expect(boxes.every(b=>b.x>=item.x&&b.y>=item.y&&b.x+b.w<=3.800001&&b.y+b.d<=4.400001)).toBe(true);
 });
+
+test('changing antenna pattern or angle invalidates compatible coverage',()=>{
+  const {scene,main}=examples.loft;
+  const iso=rayTracePackage(scene,main,5,20);
+  const directional=rayTracePackage(scene,main,5,20,{pattern:'tr38901',azimuth:90,tilt:10});
+  expect(directional.sceneId).not.toBe(iso.sceneId);
+  expect(directional.transmitter.antenna.orientation[0]).toBeCloseTo(Math.PI/2);
+});
