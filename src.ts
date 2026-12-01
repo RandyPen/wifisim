@@ -5,7 +5,8 @@ import {edgesOf,stairTread} from './structure';
 import {rayTracePackage,defaultAntenna,type AntennaInput} from './ray-export';
 import {archerC7,routerProfile,routerProfiles} from './router-profile';
 import {paintRouter} from './router-model';
-import {parseTrace,traceFloor,summarizeTrace,type TraceResult,type TracePoint} from './trace-display';
+import {parseTrace,solverNames,traceFloor,summarizeTrace,type GridSolver,type TraceResult,type TracePoint} from './trace-display';
+import './wave-lab';
 import apartmentTrace from './solver-examples/apartment-5ghz.json';
 import loftTrace from './solver-examples/loft-5ghz.json';
 import c7Apartment24 from './solver-examples/c7-apartment-24ghz.json';
@@ -14,9 +15,11 @@ import c7Loft24 from './solver-examples/c7-loft-24ghz.json';
 import c7Loft5 from './solver-examples/c7-loft-5ghz.json';
 import catalogApartment from './solver-examples/catalog-apartment.json';
 import catalogLoft from './solver-examples/catalog-loft.json';
-const exampleTraces:Record<string,{sceneId:string}[]>={
-  apartment:[apartmentTrace,c7Apartment24,c7Apartment5,...catalogApartment],
-  loft:[loftTrace,c7Loft24,c7Loft5,...catalogLoft]
+import pathsApartment from './solver-examples/paths-apartment.json';
+import pathsLoft from './solver-examples/paths-loft.json';
+const exampleTraces:Record<string,{sceneId:string,solver?:string}[]>={
+  apartment:[apartmentTrace,c7Apartment24,c7Apartment5,...catalogApartment,...pathsApartment],
+  loft:[loftTrace,c7Loft24,c7Loft5,...catalogLoft,...pathsLoft]
 };
 import {csvHeader,parseMeasurements,sampleMeasurements,fitAndEvaluate,stats,validationReference,parsePredictions,type MetricKey,type Measurement,type EvaluationRow,type Packet} from './validation';
 import {chart,metricNames,modelColors} from './validation-chart';
@@ -48,6 +51,9 @@ let drag:{id:number,x:number}|undefined;
 type HeatCell = {x:number,y:number,w:number,h:number,color:string};
 let floorHeat: HeatCell[][]=[];
 let traceResult:TraceResult|undefined;
+let gridSolver:GridSolver='radio-map';
+const gridSolverPicker=el<HTMLSelectElement>('grid-solver');
+const importedTraces=new Map<GridSolver,TraceResult>();
 const frequencyDefaults:Record<Band,number>={2.4:2412,5:5180,6:5975};
 let experiment:{sceneId:string,source:string,synthetic:boolean,measurements:Measurement[],frequencyMHz:number,bandwidthMHz:number,rays?:Packet[],method?:unknown}|undefined;
 let evaluated:EvaluationRow[]=[];
@@ -456,15 +462,21 @@ function pressed(root:HTMLElement, attribute:string,value:string){
 function render(){
   pressed(bands,'band',String(band));pressed(modes,'mode',mode);pressed(views,'view',view);pressed(mapTools,'tool',mapTool);
   const options=exampleTraces[example];
-  const id=traceResult||options||experiment?currentPackage().sceneId:undefined;
-  const bundled=options?.find(item=>item.sceneId===id);
+  const id=traceResult||options||experiment||importedTraces.size?currentPackage().sceneId:undefined;
+  for(const [solver,imported] of importedTraces) if(imported.sceneId!==id) importedTraces.delete(solver);
+  const bundled=options?.find(item=>item.sceneId===id&&(item.solver??'radio-map')===gridSolver);
   if(traceResult&&traceResult.sceneId!==id){
-    traceResult=undefined;el('rt-status').textContent='仿真输入已更新，请重新导出、求解和导入。';
+    traceResult=undefined;
   }
-  if(!traceResult&&bundled&&bundled.sceneId===id){
-    traceResult=parseTrace(bundled,scene,bundled.sceneId,'预先求解示例');
-    el('rt-status').textContent='示例由 Sionna RT 2.2 预先求解，网格间距为 0.5 m。';
+  const imported=importedTraces.get(gridSolver);
+  if(imported) traceResult=imported;
+  else if(!traceResult||traceResult.solver!==gridSolver){
+    traceResult=bundled?parseTrace(bundled,scene,bundled.sceneId,'预先求解示例'):undefined;
   }
+  el('solver-command').textContent=`python run_sionna.py wifisim-sionna.json --grid-solver ${gridSolver} --json wifisim-rt-result.json`;
+  el('rt-status').textContent=traceResult
+    ? `${solverNames[gridSolver]} · ${traceResult.source} · ${traceResult.step} m 网格${traceResult.bandwidthMHz?` · ${traceResult.bandwidthMHz} MHz 带宽`:''}`
+    : '当前设置等待求解。可以按上方命令计算并导入。';
   const trace=activeTrace();
   if(!trace&&(volumeEnabled||sectionEnabled)){volumeEnabled=false;sectionEnabled=false;interiorView=true;}
   const whole=view==='building';
@@ -489,7 +501,7 @@ function render(){
   floorHeat=[];
   el<HTMLInputElement>('volume-toggle').disabled=!trace;
   el<HTMLInputElement>('section-toggle').disabled=!trace;
-  el('solver-status').textContent=trace?'Sionna RT · '+trace.source:'待求解';
+  el('solver-status').textContent=trace?`${solverNames[trace.solver]} · ${trace.source}`:'待求解';
   el('source').lastChild!.textContent=' '+origin;
   const floor=floorsOf(scene)[floorLevel], floorCount=floorPicker.options.length;
   floorPicker.value=String(floorLevel);
@@ -778,6 +790,7 @@ routerPicker.addEventListener('change',()=>{
   if(hardware&&!hardware.channels[band]) band=5;
   render();
 });
+gridSolverPicker.addEventListener('change',()=>{gridSolver=gridSolverPicker.value as GridSolver;render();});
 grouped(modes,'mode',v=>mode=v as Mode);
 grouped(views,'view',v=>view=v);
 grouped(mapTools,'tool',v=>{mapTool=v;if(v!=='probe'||view==='building') view='2d';if(v==='relay'&&mode==='single') mode='mesh';});
@@ -854,6 +867,7 @@ el('show-ray-tools').addEventListener('click',()=>{
 });
 el('reset').addEventListener('click',()=>{
   band=5;mode='single';power=20;target=-67;antenna={...defaultAntenna};
+  gridSolver='radio-map';gridSolverPicker.value=gridSolver;
   device=archerC7.id;el<HTMLSelectElement>('router-profile').value=device;
   el<HTMLSelectElement>('antenna').value='iso';el<HTMLInputElement>('antenna-azimuth').value='0';el<HTMLInputElement>('antenna-tilt').value='0';
   el<HTMLInputElement>('power').value='20';el<HTMLInputElement>('target').value='-67';
@@ -883,9 +897,9 @@ el<HTMLInputElement>('rt-import').addEventListener('change',async event=>{
   if(!file) return;
   try{
     if(file.size>18*1024*1024) throw new Error('请使用较粗的采样间距重新生成，结果须小于 18 MB。');
-    traceResult=parseTrace(JSON.parse(await file.text()),scene,currentPackage().sceneId,'导入结果');
+    const imported=parseTrace(JSON.parse(await file.text()),scene,currentPackage().sceneId,'导入结果');
+    gridSolver=imported.solver;gridSolverPicker.value=gridSolver;importedTraces.set(gridSolver,imported);
     mode='single';view='building';interiorView=false;sectionEnabled=false;volumeEnabled=true;weakOnly=false;
-    el('rt-status').textContent=`已导入 ${traceResult.points.length} 个射线追踪样点。`;
     render();
     el('viewport').scrollIntoView({block:'center'});
   }catch(error){el('rt-status').textContent=error instanceof Error?error.message:'无法导入射线追踪结果。';}
@@ -918,7 +932,9 @@ el('show-router').addEventListener('click',()=>{
   if(!hardware) return;
   el('router-title').textContent=hardware.name;
   el('router-size').textContent=hardware.dimensions.join(' × ')+' mm';
-  el('router-description').textContent=`拖动模型查看 ${hardware.antennas} 根外置天线、前面板和背面接口。`;
+  el('router-description').textContent=hardware.antennas
+    ? `拖动模型查看 ${hardware.antennas} 根外置天线、前面板和背面接口。`
+    : '这款路由器采用内置天线。拖动模型查看立式机身和背面接口。';
   routerCanvas.setAttribute('aria-label',hardware.name+' 三维外观');
   routerYaw=2.7;
   routerDialog.showModal();drawRouterPreview();

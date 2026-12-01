@@ -73,33 +73,38 @@ def configure_antenna(config):
     return PlanarArray(num_rows=1, num_cols=1, pattern=pattern, polarization="V")
 
 
-def exact_predictions(scene, content, output, samples):
+def point_rss(scene, positions, power_dbm, bandwidth_mhz, samples):
     import mitsuba as mi
     import numpy as np
     from sionna.rt import PathSolver, PlanarArray, Receiver
 
-    validation = content["validation"]
-    scene.frequency = validation["frequencyMHz"] * 1e6
     scene.rx_array = PlanarArray(num_rows=1, num_cols=1, pattern="iso", polarization="V")
-    points = validation["points"]
-    predictions = []
     solver = PathSolver(deterministic=True)
-    bandwidth = validation["bandwidthMHz"] * 1e6
+    bandwidth = bandwidth_mhz * 1e6
     # Average equivalent received power over the center of 64 equal frequency bins.
     frequencies = mi.Float((np.arange(64) + 0.5 - 32) * (bandwidth / 64))
-    for start in range(0, len(points), 100):
-        batch = points[start:start + 100]
-        for item in batch:
-            scene.add(Receiver(name=f"measurement_{item['index']}", position=item["position"]))
+    for start in range(0, len(positions), 100):
+        batch = positions[start:start + 100]
+        for index, position in enumerate(batch):
+            scene.add(Receiver(name=f"grid_rx_{index}", position=position))
         paths = solver(scene, max_depth=4, samples_per_src=samples, los=True,
                        specular_reflection=True, diffuse_reflection=False,
                        refraction=True, diffraction=True, seed=42)
         response = paths.cfr(frequencies, normalize=False, out_type="numpy")
         gain = np.mean(np.abs(response.reshape(len(batch), -1)) ** 2, axis=1)
-        for item, value in zip(batch, gain, strict=True):
-            rss = float(content["transmitter"]["powerDbm"] + 10 * np.log10(value)) if value > 0 else None
-            predictions.append({"index": item["index"], "value": rss})
-            scene.remove(f"measurement_{item['index']}")
+        for index in range(len(batch)):
+            scene.remove(f"grid_rx_{index}")
+        for value in gain:
+            yield float(power_dbm + 10 * np.log10(value)) if value > 0 else None
+
+
+def exact_predictions(scene, content, output, samples):
+    validation = content["validation"]
+    scene.frequency = validation["frequencyMHz"] * 1e6
+    points = validation["points"]
+    signals = point_rss(scene, [item["position"] for item in points], content["transmitter"]["powerDbm"],
+                        validation["bandwidthMHz"], samples)
+    predictions = [{"index": item["index"], "value": rss} for item, rss in zip(points, signals, strict=True)]
     result = {"format": "wifisim-validation-predictions-v1",
               "sceneId": content["sceneId"], "evaluationId": validation["id"],
               "method": {"solver": "Sionna RT 2.2 PathSolver", "samples": samples,
@@ -108,6 +113,33 @@ def exact_predictions(scene, content, output, samples):
               "predictions": predictions}
     output.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"Wrote {output} ({len(predictions)} exact measurement positions)")
+
+
+def grid_positions(content, step, heights):
+    width, depth = content["bounds"]
+    for floor in content["levels"]:
+        for offset in heights:
+            if offset >= floor["height"]:
+                continue
+            for row in range(math.ceil(depth / step)):
+                y = (row + 0.5) * step
+                for col in range(math.ceil(width / step)):
+                    x = (col + 0.5) * step
+                    if any(room["x"] <= x < room["x"] + room["w"] and
+                           room["y"] <= y < room["y"] + room["h"] for room in floor["rooms"]):
+                        yield floor["name"], (x, y, floor["elevation"] + offset)
+
+
+def write_grid_json(content, args, points):
+    if not args.json:
+        return
+    result = {"format": "wifisim-sionna-result-v2", "sceneId": content["sceneId"],
+              "step": args.step, "samples": args.samples, "frequencyMHz": content.get("frequencyMHz", content["bandGHz"] * 1000),
+              "deviceId": content.get("device", {}).get("id"), "solver": args.grid_solver, "points": points}
+    if args.grid_solver == "paths":
+        result["bandwidthMHz"] = content.get("device", {}).get("bandwidthMHz", 20)
+    args.json.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"Wrote {args.json}")
 
 
 def main():
@@ -119,6 +151,7 @@ def main():
     parser.add_argument("--heights", type=float, nargs="+", default=[0.55, 1.15, 1.8])
     parser.add_argument("--samples", type=int, default=1_000_000)
     parser.add_argument("--step", type=float, default=0.3)
+    parser.add_argument("--grid-solver", choices=["radio-map", "paths"], default="radio-map")
     args = parser.parse_args()
     content = json.loads(args.scene.read_text(encoding="utf-8"))
     if content.get("format") != "wifisim-sionna-v1" or content.get("lengthUnit") != "m":
@@ -141,6 +174,19 @@ def main():
                               orientation=antenna["orientation"]))
         if args.verify:
             exact_predictions(scene, content, args.verify, args.samples)
+            return
+        if args.grid_solver == "paths":
+            grid = list(grid_positions(content, args.step, args.heights))
+            signals = point_rss(scene, [position for _, position in grid], ap["powerDbm"],
+                                content.get("device", {}).get("bandwidthMHz", 20), args.samples)
+            with args.out.open("w", newline="", encoding="utf-8") as output:
+                writer = csv.writer(output)
+                writer.writerow(["floor", "x_m", "y_m", "z_m", "rss_dbm"])
+                for (floor, (x, y, z)), rss in zip(grid, signals, strict=True):
+                    writer.writerow([floor, x, y, z, "" if rss is None else rss])
+                    display_points.append([round(x, 4), round(y, 4), round(z, 4), None if rss is None else round(rss, 2)])
+            print(f"Wrote {args.out}")
+            write_grid_json(content, args, display_points)
             return
         trace = RadioMapSolver()
         width, depth = content["bounds"]
@@ -169,12 +215,7 @@ def main():
                             signal = round(dbm, 2) if watts > 0 else None
                             display_points.append([round(float(x), 4), round(float(y), 4), round(z, 4), signal])
         print(f"Wrote {args.out}")
-    if args.json:
-        result = {"format": "wifisim-sionna-result-v2", "sceneId": content["sceneId"],
-                  "step": args.step, "samples": args.samples, "frequencyMHz": content.get("frequencyMHz", content["bandGHz"] * 1000),
-                  "deviceId": content.get("device", {}).get("id"), "points": display_points}
-        args.json.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        print(f"Wrote {args.json}")
+    write_grid_json(content, args, display_points)
 
 
 if __name__ == "__main__":

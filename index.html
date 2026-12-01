@@ -37,6 +37,7 @@
       <button type="button" data-band="2.4" aria-pressed="false">2.4 GHz</button><button type="button" data-band="5" aria-pressed="true">5 GHz</button><button type="button" data-band="6" aria-pressed="false">6 GHz</button>
     </div>
     <div id="router-evidence" class="router-evidence"><div id="router-metadata"></div><a id="router-report" target="_blank" rel="noopener noreferrer">功率报告</a><a id="router-gain-report" target="_blank" rel="noopener noreferrer" hidden>天线报告</a><a data-router-spec target="_blank" rel="noopener noreferrer">产品规格</a><button type="button" id="show-router" class="quiet" aria-haspopup="dialog">查看路由器 3D</button></div>
+    <label class="example-picker">三维覆盖求解器<select id="grid-solver"><option value="radio-map">RadioMapSolver · 网格功率</option><option value="paths">PathSolver · 相干多径</option></select></label>
     <div class="field-label">组网方案</div>
     <div id="modes" class="mode-list">
       <button type="button" data-mode="single" aria-pressed="true"><span class="mode-icon">◉</span><span>单路由器</span><i></i></button>
@@ -82,10 +83,24 @@
   <div class="result-grid" id="result-grid"></div>
   <p class="method" id="method"></p>
   <details class="model-details" id="ray-trace"><summary>用 Sionna RT 做三维射线追踪</summary>
-    <p>导出米制户型、主路由位置、功率和天线配置。在已安装 Sionna RT 2.2 的电脑上计算反射、透射与绕射，然后导回各高度的信号样点。普通公寓和 Loft 附有各产品预设的单路由求解结果。</p>
+    <p>两种方法均用开源 Sionna RT 2.2 计算三维直射、反射、透射与绕射。RadioMapSolver 累积射线路径功率。PathSolver 在每个接收点相干叠加路径复场，再对信道内 64 个频点平均功率。普通公寓和 Loft 可用 Archer C7 的 2.4 / 5 GHz，或 AX20、BE550 的 5 GHz 直接切换两种算法。</p>
     <div class="trace-actions"><button type="button" class="quiet" id="rt-export">导出射线追踪场景</button><a class="quiet" href="/run_sionna.py" download="run_sionna.py">下载运行脚本</a><label class="quiet file-label">导入射线追踪结果<input type="file" id="rt-import" accept=".json,application/json"></label></div>
-    <code class="trace-command">python run_sionna.py wifisim-sionna.json --json wifisim-rt-result.json</code>
+    <code class="trace-command" id="solver-command"></code>
+    <div class="trace-actions"><a class="quiet" href="https://github.com/NVlabs/sionna-rt" target="_blank" rel="noopener noreferrer">Sionna RT 源码</a></div>
     <p id="rt-status" class="notice" role="status"></p>
+  </details>
+  <details class="model-details" id="wave-lab"><summary>电磁波实验 · Yee FDTD 与解析解</summary>
+    <p>改变频率、介电常数和厚度，观察平面波正入射时的反射与透射。实验采用空气中的无损、非磁性平板，用解析解检查数值网格误差。</p>
+    <div class="wave-controls">
+      <label>频率<select id="wave-frequency"><option value="2437">2.437 GHz</option><option value="5180" selected>5.180 GHz</option><option value="6175">6.175 GHz</option></select></label>
+      <label>相对介电常数<select id="wave-epsilon"><option value="1">1</option><option value="2.5">2.5</option><option value="4" selected>4</option><option value="6">6</option></select></label>
+      <label>平板厚度<select id="wave-thickness"><option value=".03">3 cm</option><option value=".09" selected>9 cm</option><option value=".18">18 cm</option></select></label>
+      <label>每介质波长网格数<select id="wave-grid"><option value="16">16</option><option value="32" selected>32</option><option value="48">48</option></select></label>
+    </div>
+    <p id="wave-result" class="wave-result" role="status"></p>
+    <canvas id="wave-plot" aria-label="沿传播方向的归一化电场振幅，阴影表示介质平板"></canvas>
+    <p>蓝线为 FDTD 电场振幅，浅色区域为平板，虚线为解析透射振幅。此一维实验用于验证材料界面传播，住宅 RSSI 使用三维求解器。</p>
+    <div class="trace-actions"><a class="quiet" href="https://ieeexplore.ieee.org/abstract/document/1138693" target="_blank" rel="noopener noreferrer">Yee 方法</a><a class="quiet" href="https://www.itu.int/rec/R-REC-P.2040-4-202509-I/en" target="_blank" rel="noopener noreferrer">ITU‑R P.2040</a><a class="quiet" href="https://docs.openems.de/en/latest/intro.html" target="_blank" rel="noopener noreferrer">相关全波工具 openEMS</a><a class="quiet" href="/slab-fdtd.ts" download="slab-fdtd.ts">下载 MIT 源码</a></div>
   </details>
   <details class="model-details"><summary>这些覆盖数字有多准？</summary><p>主视图使用 Sionna RT 的计算样点。材料、楼板与天线参数的误差会影响结果，住宅精度仍需用现场 RSSI 验证。中继和 Mesh 尚缺少接入与回程的联合求解。</p><p>「科学验证」可导入实测点，也保留距离衰减模型做对照。</p></details>
 </section>

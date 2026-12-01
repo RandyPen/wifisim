@@ -39,6 +39,10 @@ python run_sionna.py wifisim-sionna.json --json wifisim-rt-result.json
 
 脚本对每一层按默认 0.55、1.15 和 1.8 米接收高度做追踪，并输出 RSS CSV。网站可以导入对应的 JSON，显示主路由的三维追踪点云。它用场景标识核对几何、频段、位置和功率。主界面显示匹配的 Sionna RT 样点及其达标计数。无线中继和 Mesh 的接入与回程仍需联合求解。快速模型仅保留在科学验证对照。射线追踪场景将建筑面和门窗赋予 ITU 材料与厚度，外墙及顶板参数为假设，装饰家具、踏步和栏杆用于展示。
 
+「三维覆盖求解器」可切换 [RadioMapSolver 的网格功率估计](https://nvlabs.github.io/sionna/rt/api/radio_map_solvers.html) 与 PathSolver 的相干多径估计。后者在每个网格中心读取信道频响并平均 64 个频点的线性功率。两者的空间统计口径与多径处理不同。使用 `--grid-solver paths` 导出后者的网格结果，使用 `--grid-solver radio-map` 复现默认网格结果。两种模式均支持场景导出与结果导入，预计算结果以 0.5 m 网格和 120000 发射样本生成。Sionna RT 采用 Apache-2.0 许可证。
+
+「电磁波实验」使用 MIT 许可的 `slab-fdtd.ts` 对一维无损平板进行 Yee FDTD 求解，并与正入射解析透射功率比较。默认 5.180 GHz、相对介电常数 4、厚 9 cm 的算例，网格从每介质波长 16 点加密到 48 点时，透射功率误差从约 4.44 个百分点降到约 0.50 个百分点。此实验复现一维材料界面传播，住宅三维覆盖仍由 Sionna RT 求解。
+
 ## 科学验证
 
 在「科学验证」导入含 `floor,x_m,y_m,height_m,rssi_dbm,split` 的 CSV。楼层从 1 开始，高度以本层地板为基准。固定 AP、信道、带宽、终端、门状态与发射功率。每个测点可先取多次读数的中位数，再事先分为 `calibration` 与 `holdout`。当前报告验证固定摆位的空间预测。若要证明推荐能泛化到新摆位，另测完整的 AP 摆位做留出对照。
@@ -80,3 +84,5 @@ python benchmark_public.py pcd_rssi_toolbox.zip --out public-baseline.json
 ## 其他 TP-Link 路由器
 
 Archer AX55 V4、AX73 V2 与 AXE75 V1 采用对应美版硬件的 FCC 测试数据。2.4 GHz 使用信道 6，5 GHz 使用信道 36，AXE75 的 6 GHz 使用信道 33。三个新型号均使用 HE20 MCS0 的总传导功率及非波束成形天线增益。页面按所选频段链接到对应实验报告。`solver-examples/catalog-apartment.json` 和 `solver-examples/catalog-loft.json` 用相同网格和采样设置保存这 14 组单路由结果。频段间或设备间比较应以这些实验配置为前提。
+
+Archer AX20 V3 采用其 [FCC 申报](https://fccid.io/2AXJ4AX20V3) 明确引用的 Archer AX55 早期版本测试数据，覆盖 2.4 GHz 信道 6 与 5 GHz 信道 36。Archer BE550 V2 使用其 [FCC 申报](https://fccid.io/2BH7FBE550V2) 中的 EHT20 MCS0 数据，覆盖 2.4 GHz 信道 6、5 GHz 信道 36 与 6 GHz 信道 45，按单频段、20 MHz 仿真。两个型号的 10 组 RadioMapSolver 结果存入同一目录。

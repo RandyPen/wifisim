@@ -24,6 +24,8 @@ import c7L24 from './solver-examples/c7-loft-24ghz.json';
 import c7L5 from './solver-examples/c7-loft-5ghz.json';
 import catalogApartment from './solver-examples/catalog-apartment.json';
 import catalogLoft from './solver-examples/catalog-loft.json';
+import pathsApartment from './solver-examples/paths-apartment.json';
+import pathsLoft from './solver-examples/paths-loft.json';
 
 test('C7 dual-band examples match the certified laboratory radio settings',()=>{
   for(const [house,band,result] of [['apartment',2.4,c7A24],['apartment',5,c7A5],['loft',2.4,c7L24],['loft',5,c7L5]] as const){
@@ -64,5 +66,25 @@ test('catalog results match each router and its supported bands in both demo hom
       matched.add(pack.sceneId);
     }
     expect(matched.size).toBe(results.length);
+  }
+});
+
+test('both coverage solvers use the same sample locations in the demo scenes',()=>{
+  for(const [home,paths,maps] of [
+    ['apartment',pathsApartment,[c7A24,c7A5,...catalogApartment]],
+    ['loft',pathsLoft,[c7L24,c7L5,...catalogLoft]]
+  ] as const){
+    const {scene}=examples[home];
+    expect(paths).toHaveLength(4);
+    for(const run of paths){
+      const path=parseTrace(run,scene,run.sceneId,'test');
+      const map=parseTrace(maps.find(result=>result.sceneId===run.sceneId),scene,run.sceneId,'test');
+      expect(path.solver).toBe('paths');
+      expect(path.bandwidthMHz).toBe(20);
+      expect(map.solver).toBe('radio-map');
+      expect(path.points.map(({point,z})=>[point.x,point.y,z])).toEqual(map.points.map(({point,z})=>[point.x,point.y,z]));
+      expect(path.points.filter(point=>point.signal!==null)).not.toHaveLength(0);
+      expect(()=>parseTrace({...run,bandwidthMHz:undefined},scene,run.sceneId,'test')).toThrow();
+    }
   }
 });

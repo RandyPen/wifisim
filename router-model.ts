@@ -40,6 +40,26 @@ function routerMesh(profile:typeof routerProfiles[number]){
     });
   }
 
+  if(profile.antennas===0){
+    connect(outline(0,.003),outline(.008),'#242a2e');
+    const body=connect(outline(.008),outline(lid-.006),caseSide);
+    connect(outline(lid-.006),outline(lid,.004),'#59616a','#30363d');
+    const ports:Face[]=[];
+    body.sides[4].details=ports;
+    for(let i=0;i<5;i++){
+      const z=.03+i*.022,y=halfDepth+.00012;
+      ports.push({color:i===4?'#5690b4':'#a5a8a3',vertices:[[.010,y,z],[-.010,y,z],[-.010,y,z+.014],[.010,y,z+.014]]});
+      ports.push({color:'#16191d',vertices:[[.007,y,z+.002],[-.007,y,z+.002],[-.007,y,z+.011],[.007,y,z+.011]]});
+    }
+    const front:Face[]=[];
+    body.sides[0].details=front;
+    for(let i=0;i<6;i++){
+      const y=-halfDepth-.00012,z=.067+i*.012;
+      front.push({color:i<4?'#9bdabb':'#536664',vertices:[[-.003,y,z],[.003,y,z],[.003,y,z+.0025],[-.003,y,z+.0025]]});
+    }
+    return faces;
+  }
+
   connect(outline(0,.004),outline(low), '#292e33');
   const portDetails:Face[]=[],lidDetails:Face[]=[];
   connect(outline(low),outline(shoulder),caseSide).sides[4].details=portDetails;
