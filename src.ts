@@ -3,10 +3,15 @@ import {examples} from './examples';
 import {buildingCamera} from './camera';
 import {edgesOf,stairTread} from './structure';
 import {rayTracePackage,defaultAntenna,type AntennaInput} from './ray-export';
+import {archerC7,c7Channel} from './router-profile';
 import {parseTrace,traceFloor,summarizeTrace,type TraceResult,type TracePoint} from './trace-display';
 import apartmentTrace from './solver-examples/apartment-5ghz.json';
 import loftTrace from './solver-examples/loft-5ghz.json';
-const exampleTraces:Record<string,{sceneId:string}>={apartment:apartmentTrace,loft:loftTrace};
+import c7Apartment24 from './solver-examples/c7-apartment-24ghz.json';
+import c7Apartment5 from './solver-examples/c7-apartment-5ghz.json';
+import c7Loft24 from './solver-examples/c7-loft-24ghz.json';
+import c7Loft5 from './solver-examples/c7-loft-5ghz.json';
+const exampleTraces:Record<string,{sceneId:string}[]>={apartment:[apartmentTrace,c7Apartment24,c7Apartment5],loft:[loftTrace,c7Loft24,c7Loft5]};
 import {csvHeader,parseMeasurements,sampleMeasurements,fitAndEvaluate,stats,validationReference,parsePredictions,type MetricKey,type Measurement,type EvaluationRow,type Packet} from './validation';
 import {chart,metricNames,modelColors} from './validation-chart';
 import publicBenchmark from './public-baseline.json';
@@ -28,6 +33,7 @@ let origin=initial.name;
 let band:Band=5, mode:Mode='single', view='building', mapTool='probe', power=20, target=-67;
 let main=initial.main, relay=initial.relay, probe=initial.probe;
 let antenna={...defaultAntenna};
+let device:typeof archerC7.id|undefined=archerC7.id;
 let project:(p:Point,z?:number)=>Point;
 let unproject:(p:Point)=>Point;
 let yaw=.70,sectionEnabled=false,sectionPosition=.55,interiorView=true,volumeEnabled=false,weakOnly=false;
@@ -42,7 +48,9 @@ let evaluated:EvaluationRow[]=[];
 let chartKeys:MetricKey[]=[];
 let evaluationModel:MetricKey='corrected',validationOverlay=false;
 let traceSummary:ReturnType<typeof summarizeTrace>=[];
-const currentPackage=()=>rayTracePackage(scene,main,band,power,antenna);
+const selectedChannel=()=>device?c7Channel(band):undefined;
+const usedPower=()=>selectedChannel()?.powerDbm??power;
+const currentPackage=()=>rayTracePackage(scene,main,band,power,antenna,device);
 const activeTrace=()=>mode==='single'?traceResult:undefined;
 const inside=(p:Point)=>floorsOf(scene)[levelOf(p)]?.rooms.some(r=>contains(r,p));
 const center=(r:Scene['rooms'][number],level=0):Point=>({x:r.x+r.w/2,y:r.y+r.h/2,level});
@@ -430,8 +438,9 @@ function pressed(root:HTMLElement, attribute:string,value:string){
 }
 function render(){
   pressed(bands,'band',String(band));pressed(modes,'mode',mode);pressed(views,'view',view);pressed(mapTools,'tool',mapTool);
-  const bundled=exampleTraces[example];
-  const id=traceResult||bundled||experiment?currentPackage().sceneId:undefined;
+  const options=exampleTraces[example];
+  const id=traceResult||options||experiment?currentPackage().sceneId:undefined;
+  const bundled=options?.find(item=>item.sceneId===id);
   if(traceResult&&traceResult.sceneId!==id){
     traceResult=undefined;el('rt-status').textContent='仿真输入已更新，请重新导出、求解和导入。';
   }
@@ -472,7 +481,18 @@ function render(){
     : `共 ${floorCount} 层 · 本层高 ${numberText(floor.height)} m · 主路由在${floorName(scene,levelOf(main))}`;
 
   renderDoors();
-  el('map-band').textContent=band+' GHz';el('map-mode').textContent=config[mode];
+  const channel=selectedChannel();
+  el('router-evidence').hidden=!channel;
+  el('generic-pattern').hidden=Boolean(device);
+  const powerField=el<HTMLInputElement>('power');
+  powerField.readOnly=Boolean(channel);powerField.value=String(usedPower());
+  const six=bands.querySelector<HTMLButtonElement>('[data-band="6"]')!;
+  six.disabled=Boolean(device);six.title=device?'Archer C7 只支持 2.4 GHz 和 5 GHz。':'';
+  if(channel){
+    el('router-metadata').textContent=`FCC ${archerC7.fccId} · 信道 ${channel.channel} · ${channel.mode} · ${channel.powerDbm} dBm 传导总功率 · ${channel.peakGainDbi} dBi 峰值增益`;
+    const report=el<HTMLAnchorElement>('router-report');report.href=channel.source;report.title=channel.report;
+  }
+  el('map-band').textContent=channel?`${band} GHz · ch ${channel.channel}`:band+' GHz';el('map-mode').textContent=config[mode];
   const room=levelOf(probe)===floorLevel?floor.rooms.find(r=>contains(r,probe)):undefined;
   const floorSamples=trace?traceFloor(trace,scene,floorLevel):[];
   const local=floorSamples.reduce<TracePoint|undefined>((best,item)=>{
@@ -533,7 +553,7 @@ function renderValidation(){
   source.classList.toggle('validation-source-synthetic',Boolean(experiment?.synthetic));
   if(!experiment){source.textContent='尚无实测数据';evaluated=[];return;}
   const dataset=experiment;
-  evaluated=fitAndEvaluate(dataset.measurements,scene,main,band,power,dataset.rays,dataset.frequencyMHz);
+  evaluated=fitAndEvaluate(dataset.measurements,scene,main,band,usedPower(),dataset.rays,dataset.frequencyMHz);
   const holdout=evaluated.filter(row=>row.split==='holdout');
   const common=dataset.rays?holdout.filter(row=>row.ray!==undefined):holdout;
   const calibration=evaluated.length-holdout.length;
@@ -579,9 +599,11 @@ function renderValidation(){
 function installMeasurements(csv:string,source:string,synthetic:boolean){
   const measurements=parseMeasurements(csv,scene);
   const {sceneId}=currentPackage();
-  experiment={source,synthetic,measurements,sceneId,frequencyMHz:frequencyDefaults[band],bandwidthMHz:20};
-  el<HTMLInputElement>('validation-frequency').value=String(experiment.frequencyMHz);
-  el<HTMLSelectElement>('validation-bandwidth').value='20';
+  const channel=selectedChannel();
+  experiment={source,synthetic,measurements,sceneId,frequencyMHz:channel?.frequencyMHz??frequencyDefaults[band],bandwidthMHz:channel?.bandwidthMHz??20};
+  const frequency=el<HTMLInputElement>('validation-frequency'),bandwidth=el<HTMLSelectElement>('validation-bandwidth');
+  frequency.value=String(experiment.frequencyMHz);frequency.readOnly=Boolean(channel);
+  bandwidth.value=String(experiment.bandwidthMHz);bandwidth.disabled=Boolean(channel);
   validationOverlay=false;evaluationModel='corrected';
   el('validation-status').textContent=synthetic?'合成参考值由快速模型加上已知扰动产生，只用来演示评测流程。':'已装载 CSV。请核对发射位置、中心频率、带宽和现场状态。';
   render();
@@ -612,7 +634,7 @@ loadEvaluationFile('validation-rays',async file=>{
   render();
 });
 el('validation-demo').addEventListener('click',()=>{
-  try{installMeasurements(sampleMeasurements(scene,main,band,power),'合成演示',true);}
+  try{installMeasurements(sampleMeasurements(scene,main,band,usedPower()),'合成演示',true);}
   catch(error){el('validation-status').textContent=error instanceof Error?error.message:'此户型没有足够的演示测点。';}
 });
 el('validation-template').addEventListener('click',()=>{
@@ -620,7 +642,7 @@ el('validation-template').addEventListener('click',()=>{
 });
 for(const id of ['validation-frequency','validation-bandwidth']){
   el(id).addEventListener('change',()=>{
-    if(!experiment) return;
+    if(!experiment||selectedChannel()) return;
     const frequency=el<HTMLInputElement>('validation-frequency');
     const bandwidth=el<HTMLSelectElement>('validation-bandwidth');
     const f=frequency.valueAsNumber,b=Number(bandwidth.value);
@@ -642,7 +664,7 @@ el('validation-report').addEventListener('click',()=>{
   const common=experiment.rays?holdout.filter(row=>row.ray!==undefined):holdout;
   const keys:MetricKey[]=['baseline','corrected','ray','rayCorrected'];
   saveJson({format:'wifisim-validation-report-v1',source:experiment.source,synthetic:experiment.synthetic,
-    sceneId:pkg.sceneId,evaluationId:pkg.validation.id,assumptions:pkg.assumptions,transmitter:pkg.transmitter,
+    sceneId:pkg.sceneId,evaluationId:pkg.validation.id,assumptions:pkg.assumptions,transmitter:pkg.transmitter,device:pkg.device,
     frequencyMHz:experiment.frequencyMHz,bandwidthMHz:experiment.bandwidthMHz,target,method:experiment.method,
     holdoutCount:holdout.length,comparableCount:common.length,
     metrics:Object.fromEntries(keys.map(key=>[key,stats(common,key,target)])),points:evaluated},'wifisim-validation-report.json');
@@ -721,7 +743,12 @@ function grouped(root:HTMLElement,key:string,fn:(value:string)=>void){
     if(value) {fn(value);render();}
   });
 }
-grouped(bands,'band',v=>band=Number(v) as Band);
+grouped(bands,'band',v=>{if(!device||v!=='6') band=Number(v) as Band;});
+el<HTMLSelectElement>('router-profile').addEventListener('change',event=>{
+  device=(event.currentTarget as HTMLSelectElement).value===archerC7.id?archerC7.id:undefined;
+  if(device&&band===6) band=5;
+  render();
+});
 grouped(modes,'mode',v=>mode=v as Mode);
 grouped(views,'view',v=>view=v);
 grouped(mapTools,'tool',v=>{mapTool=v;if(v!=='probe'||view==='building') view='2d';if(v==='relay'&&mode==='single') mode='mesh';});
@@ -779,7 +806,7 @@ canvas.addEventListener('click',event=>{
 for(const key of ['power','target'] as const) el<HTMLInputElement>(key).addEventListener('change',event=>{
   const input=event.currentTarget as HTMLInputElement;
   if(!input.checkValidity()||input.value===''){input.value=String(key==='power'?power:target);return;}
-  if(key==='power') power=input.valueAsNumber;
+  if(key==='power'){if(!device) power=input.valueAsNumber;}
   else target=input.valueAsNumber;
   render();
 });
@@ -798,6 +825,7 @@ el('show-ray-tools').addEventListener('click',()=>{
 });
 el('reset').addEventListener('click',()=>{
   band=5;mode='single';power=20;target=-67;antenna={...defaultAntenna};
+  device=archerC7.id;el<HTMLSelectElement>('router-profile').value=device;
   el<HTMLSelectElement>('antenna').value='iso';el<HTMLInputElement>('antenna-azimuth').value='0';el<HTMLInputElement>('antenna-tilt').value='0';
   el<HTMLInputElement>('power').value='20';el<HTMLInputElement>('target').value='-67';
   loadExample(example||'apartment');

@@ -1,6 +1,7 @@
 import {contains,doorOf,elevations,floorName,floorsOf,levelOf,type Band,type Footprint,type Point,type Scene,type SolidMaterial} from './radio';
 import {partitionWall} from './interior';
 import {edgesOf} from './structure';
+import {archerC7,c7Channel} from './router-profile';
 
 type Vertex=[number,number,number];
 type Mesh={name:string,material:string,thickness:number,vertices:Vertex[],faces:Vertex[]};
@@ -34,7 +35,10 @@ function floorRegions(rooms:Footprint[],holes:Footprint[]){
 
 export type AntennaInput={pattern:'iso'|'dipole'|'tr38901',azimuth:number,tilt:number};
 export const defaultAntenna:AntennaInput={pattern:'iso',azimuth:0,tilt:0};
-export function rayTracePackage(scene:Scene,ap:Point,band:Band,power:number,antenna=defaultAntenna){
+export function rayTracePackage(scene:Scene,ap:Point,band:Band,power:number,antenna=defaultAntenna,device?:typeof archerC7.id){
+  const preset=device===archerC7.id?c7Channel(band):undefined;
+  if(device&&!preset) throw new Error('Archer C7 V5 支持 2.4 GHz 和 5 GHz。');
+  if(preset) power=preset.powerDbm;
   const levels=floorsOf(scene),height=elevations(scene),meshes=new Map<string,Mesh>();
   const quad=(material:string,thickness:number,vertices:Vertex[])=>{
     const key=material+'-'+thickness;
@@ -91,19 +95,21 @@ export function rayTracePackage(scene:Scene,ap:Point,band:Band,power:number,ante
   const meshList=[...meshes.values()];
   const orientation=[antenna.azimuth*Math.PI/180,antenna.tilt*Math.PI/180,0];
   const profile=antenna.pattern==='iso'&&antenna.azimuth===0&&antenna.tilt===0?[]:[antenna.pattern,...orientation];
-  const identity=JSON.stringify([band,power,ap.x,ap.y,height[levelOf(ap)]+(ap.antennaHeight??1.3),meshList,...profile]);
+  const deviceConfig=preset?[device,preset.frequencyMHz,preset.peakGainDbi,...orientation]:[];
+  const identity=JSON.stringify([band,power,ap.x,ap.y,height[levelOf(ap)]+(ap.antennaHeight??1.3),meshList,...(preset?deviceConfig:profile)]);
   let hash=2166136261;
   for(let i=0;i<identity.length;i++) hash=Math.imul(hash^identity.charCodeAt(i),16777619);
   return {
-    format:'wifisim-sionna-v1',sceneId:(hash>>>0).toString(16).padStart(8,'0'),lengthUnit:'m',bandGHz:band,
-    transmitter:{position:[ap.x,ap.y,height[levelOf(ap)]+(ap.antennaHeight??1.3)],powerDbm:power,antenna:{pattern:antenna.pattern,orientation}},
+    format:'wifisim-sionna-v1',sceneId:(hash>>>0).toString(16).padStart(8,'0'),lengthUnit:'m',bandGHz:band,frequencyMHz:preset?.frequencyMHz,
+    device:preset?{id:archerC7.id,name:archerC7.name,fccId:archerC7.fccId,...preset}:undefined,
+    transmitter:{position:[ap.x,ap.y,height[levelOf(ap)]+(ap.antennaHeight??1.3)],powerDbm:power,antenna:{pattern:preset?'certified_gain_envelope':antenna.pattern,orientation,peakGainDbi:preset?.peakGainDbi}},
     bounds:[scene.width,scene.depth],levels:levels.map((floor,i)=>({
       name:floorName(scene,i),elevation:height[i],height:floor.height,rooms:floor.rooms
     })),
     assumptions:[
       'Exterior and ceiling are modeled as concrete defaults. Review dimensions and materials against site measurements.',
       'Walls use thin radio surfaces with material thickness; furniture and stair treads are visual only.',
-      'Main router only, generic antenna pattern, not a named device model. Grid mode uses nominal frequency; validation uses the selected channel.'
+      preset?'Certified conducted total power and peak gain; normalized dipole-shaped envelope. No per-port phase or measured 3D pattern.':'Main router only, generic antenna pattern. Grid mode uses nominal frequency; validation uses the selected channel.'
     ],
     meshes:meshList
   };

@@ -63,3 +63,16 @@ python benchmark_public.py pcd_rssi_toolbox.zip --out public-baseline.json
 普通公寓和 Loft 的初始 5 GHz 单路由结果在 `solver-examples/`，由 Sionna RT 2.2 以 0.5 m 网格、每张采样面 120000 个发射样本生成。更改主路由位置、发射功率、天线方向、频段或 RF 几何后须重新求解。结果 v2 保存未得到信号的网格点，页面显示达标点总数和未得到信号的点数。旧版结果仍可显示已保存的求解点。
 
 发射端支持 Sionna RT 自带的各向同性、短偶极子和 3GPP TR 38.901 定向单元，方位与俯仰随配置导出。方向图会计入增益，因此应输入天线增益前的发射功率。对于具体产品，优先查厂商远场方向图和对应版本的认证报告。openEMS 的 NF2FF 可从已知天线模型求远场方向图；当前网页的三种通用预设用于实验对照。
+
+## TP-Link Archer C7 V5 (US)
+
+默认示例使用 FCC ID TE7C7V5 的实验室配置。选择通用自订天线可改变发射功率或选择 6 GHz。两频段均使用各自 Appendix C 的 20 MHz、MCS0、三端口传导总功率。功率参数适用对应硬件版本、地区和测试模式。
+
+| 频段 | 信道与模式 | 传导总功率 | 报告方向性增益 |
+| --- | --- | --- | --- |
+| 2.4 GHz | ch 6 / 2437 MHz / 802.11n HT20 | 24.75 dBm | 3 dBi |
+| 5 GHz | ch 36 / 5180 MHz / 802.11ac VHT20 | 25.76 dBm | 5 dBi |
+
+数据来源是 Sporton [FR792923AA](https://fccid.io/TE7C7V5/Test-Report/TE7C7V5-RF-test-report-2-4GHz-1207-3665226.pdf) 和 [FR792923AB](https://fccid.io/TE7C7V5/Test-Report/TE7C7V5-RF-test-report-5GHz-1207-3665241.pdf) §1.1.2 与 Appendix C。报告提供偶极子类型、峰值增益与传导功率。三维角度分布用归一化的轴对称偶极子形包络近似，在水平面匹配峰值增益。Sionna RT 使用一个等效发射机，以总传导功率驱动该方向图，增益只计入一次；该配置不模拟三个端口的相位相关性、MIMO 或真实终端天线。
+
+普通公寓、Loft 的双频结果为 Sionna RT 2.2 产物，每个接收平面以 120000 个发射样本、0.5 m 网格求解。网页达标统计按各楼层离地 1.15 m 左右所求的样点，不代表实测覆盖率。

@@ -3,6 +3,7 @@
 import argparse
 import csv
 import json
+import math
 import tempfile
 from pathlib import Path
 from xml.etree import ElementTree as xml
@@ -30,6 +31,46 @@ def to_mitsuba(meshes, directory):
     location = directory / "scene.xml"
     xml.ElementTree(root).write(location, encoding="utf-8", xml_declaration=True)
     return location
+
+
+def gain_envelope_exponent(peak_dbi):
+    """Find n so the 4π average of G_peak sin(θ)^n equals one."""
+    if not math.isfinite(peak_dbi) or not 0 <= peak_dbi <= 12:
+        raise ValueError("The certified gain envelope requires a peak between 0 and 12 dBi.")
+    if peak_dbi == 0:
+        return 0
+    peak = 10 ** (peak_dbi / 10)
+    low, high = 0.0, 1000.0
+    for _ in range(60):
+        n = (low + high) / 2
+        mean = math.sqrt(math.pi) / 2 * math.exp(math.lgamma((n + 2) / 2) - math.lgamma((n + 3) / 2))
+        if peak * mean > 1:
+            low = n
+        else:
+            high = n
+    return (low + high) / 2
+
+
+def configure_antenna(config):
+    from sionna.rt import PlanarArray
+    pattern = config["pattern"]
+    if pattern == "certified_gain_envelope":
+        import drjit as dr
+        import mitsuba as mi
+        from sionna.rt import PolarizedAntennaPattern, register_antenna_pattern
+
+        peak_gain = config["peakGainDbi"]
+        exponent = gain_envelope_exponent(peak_gain)
+        amplitude = 10 ** (peak_gain / 20)
+
+        def factory(*, polarization, polarization_model="tr38901_2"):
+            def field(theta, _phi):
+                return mi.Complex2f(amplitude * dr.power(dr.maximum(dr.sin(theta), 0), exponent / 2), 0)
+            return PolarizedAntennaPattern(v_pattern=field, polarization=polarization,
+                                           polarization_model=polarization_model)
+
+        register_antenna_pattern(pattern, factory)
+    return PlanarArray(num_rows=1, num_cols=1, pattern=pattern, polarization="V")
 
 
 def exact_predictions(scene, content, output, samples):
@@ -87,15 +128,15 @@ def main():
     if args.samples < 100 or args.step <= 0 or any(z <= 0 for z in args.heights):
         parser.error("Use at least 100 samples, a positive grid step, and positive heights.")
     import numpy as np
-    from sionna.rt import PlanarArray, RadioMapSolver, Transmitter, load_scene
+    from sionna.rt import RadioMapSolver, Transmitter, load_scene
     display_points = []
     with tempfile.TemporaryDirectory(prefix="wifisim-rt-") as temp:
         scene = load_scene(str(to_mitsuba(content["meshes"], Path(temp))), merge_shapes=False)
-        scene.frequency = content["bandGHz"] * 1e9
+        scene.frequency = content.get("frequencyMHz", content["bandGHz"] * 1000) * 1e6
         ap = content["transmitter"]
         # Packs saved before antenna input used an isotropic transmitter.
         antenna = ap.get("antenna", {"pattern": "iso", "orientation": [0, 0, 0]})
-        scene.tx_array = PlanarArray(num_rows=1, num_cols=1, pattern=antenna["pattern"], polarization="V")
+        scene.tx_array = configure_antenna(antenna)
         scene.add(Transmitter(name="main_router", position=ap["position"], power_dbm=ap["powerDbm"],
                               orientation=antenna["orientation"]))
         if args.verify:
@@ -130,7 +171,8 @@ def main():
         print(f"Wrote {args.out}")
     if args.json:
         result = {"format": "wifisim-sionna-result-v2", "sceneId": content["sceneId"],
-                  "step": args.step, "samples": args.samples, "points": display_points}
+                  "step": args.step, "samples": args.samples, "frequencyMHz": content.get("frequencyMHz", content["bandGHz"] * 1000),
+                  "deviceId": content.get("device", {}).get("id"), "points": display_points}
         args.json.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         print(f"Wrote {args.json}")
 
