@@ -7,6 +7,7 @@ import {archerC7,routerProfile,routerProfiles} from './router-profile';
 import {paintRouter} from './router-model';
 import {parseTrace,solverNames,traceFloor,summarizeTrace,type GridSolver,type TraceResult,type TracePoint} from './trace-display';
 import './wave-lab';
+import {drawSectionPlan,drawSignalSection,signalSection,type CutAxis,type SignalSection} from './signal-section';
 import {antennaHeight,compatibleCandidate,fitsNode,onFloor,parsePlacement,placementTarget,samePosition,type Candidate,type Placement,type PlacementDevice,type PlacementPlan,type PlacementRule} from './placement';
 import apartmentTrace from './solver-examples/apartment-5ghz.json';
 import loftTrace from './solver-examples/loft-5ghz.json';
@@ -51,7 +52,11 @@ let antenna={...defaultAntenna};
 let device:string|undefined=archerC7.id;
 let project:(p:Point,z?:number)=>Point;
 let unproject:(p:Point)=>Point;
-let yaw=.70,sectionEnabled=false,sectionPosition=.55,interiorView=true,volumeEnabled=false,weakOnly=false;
+let yaw=.70,sectionEnabled=false,interiorView=true,volumeEnabled=false,weakOnly=false;
+let cutAxis:CutAxis='y',cutLocation:Point|undefined,sectionCut:SignalSection|undefined;
+let sectionUnproject:((x:number,y:number)=>Point)|undefined;
+const sectionPlan=el<HTMLCanvasElement>('section-plan'),sectionProfile=el<HTMLCanvasElement>('section-profile');
+const sectionSlider=el<HTMLInputElement>('section-depth');
 let frame=0;
 let drag:{id:number,x:number}|undefined;
 type HeatCell = {x:number,y:number,w:number,h:number,color:string};
@@ -101,7 +106,7 @@ const palette=Array.from({length:101},(_,i)=>{
   const index=Math.min(4,Math.floor(i/20)), t=(i-index*20)/20;
   return 'rgb('+stops[index].map((c,j)=>Math.round(c+(stops[index+1][j]-c)*t)).join(',')+')';
 });
-const heat=(signal:number)=>palette[Math.min(100,Math.max(0,Math.round((signal+90)*2.5)))];
+const heat=(signal:number)=>palette[Math.min(100,Math.max(0,Math.round((signal+90)*100/65)))];
 const roomRect=(x:number,y:number,w:number,h:number,z=0)=>[project({x,y},z),project({x:x+w,y},z),project({x:x+w,y:y+h},z),project({x,y:y+h},z)];
 function wall(a:Point,b:Point,height:number,fill:string){
   polygon([project(a),project(b),project(b,height),project(a,height)],fill,'#bed9e185');
@@ -171,11 +176,35 @@ function paintDoor(segment:Wall,height:number,z:number,flat=false){
   line(project(b,z),project(b,z+frame),doorColor);
   line(project(a,z+frame),project(b,z+frame),doorColor);
 }
-function sectionPoints(y:number){
-  const points=activeTrace()?.points??[];
-  if(!points.length) return [];
-  const nearest=points.reduce((a,b)=>Math.abs(a.point.y-y)<=Math.abs(b.point.y-y)?a:b);
-  return points.filter(entry=>entry.point.y===nearest.point.y);
+function cutEndpoints(cut:SignalSection):[Point,Point]{
+  return cut.axis==='x'?[{x:cut.position,y:0},{x:cut.position,y:scene.depth}]:[{x:0,y:cut.position},{x:scene.width,y:cut.position}];
+}
+function drawSectionCharts(){
+  const trace=activeTrace();
+  if(!sectionCut||!trace) return;
+  sectionUnproject=drawSectionPlan(sectionPlan,scene,floorLevel,sectionCut,probe);
+  drawSignalSection(sectionProfile,scene,sectionCut,trace.step,heat);
+}
+function updateSection(){
+  const trace=activeTrace();
+  sectionCut=sectionEnabled&&trace?signalSection(trace.points,cutAxis,(cutLocation??probe)[cutAxis]):undefined;
+  el('section-panel').hidden=!sectionCut;
+  if(!sectionCut) return;
+  const cut=sectionCut;
+  pressed(el('section-axes'),'axis',cutAxis);
+  sectionSlider.max=String(cut.lines.length-1);sectionSlider.value=String(cut.index);
+  const axisLabel=cut.axis==='x'?'宽度':'进深';
+  const position=`${axisLabel} ${cut.position.toFixed(2)} m · 第 ${cut.index+1}/${cut.lines.length} 条`;
+  el('section-position').textContent=position;sectionSlider.setAttribute('aria-valuetext',position);
+  el('section-plan-caption').textContent=`${floorName(scene,floorLevel)}平面 · 点击选择切线`;
+  el('section-stair').hidden=!scene.upperFloors?.some(floor=>floor.stairs?.length);
+  const levels=elevations(scene);
+  const heights=levels.slice(0,-1).flatMap((height,level)=>{
+    const samples=[...new Set(cut.points.filter(point=>levelOf(point.point)===level).map(point=>point.z))].sort((a,b)=>a-b);
+    return samples.length?[`${floorName(scene,level)}离地 ${samples.map(z=>(z-height).toFixed(2)).join(' / ')} m`]:[];
+  });
+  el('section-heights').textContent=heights.join(' · ');
+  drawSectionCharts();
 }
 function paintStair(stair:Stair,bottom:number,top:number){
   const rise=top-bottom,steps=stair.steps??Math.ceil(rise/.185);
@@ -274,7 +303,6 @@ function paintPanel(panel:Panel,z:number,normal?:Point,thickness=.14){
 function paintBuilding(w:number,h:number){
   const levels=floorsOf(scene),elevation=elevations(scene),top=elevation.at(-1)!;
   project=buildingCamera(scene.width,scene.depth,top,w,h,yaw);
-  const sliceY=scene.depth*sectionPosition;
   const vx=Math.sin(yaw),vy=Math.cos(yaw);
   for(const [level,floor] of levels.entries()){
     const z=elevation[level],height=Math.min(floor.height,2.65);
@@ -340,16 +368,15 @@ function paintBuilding(w:number,h:number){
     }
     map.globalAlpha=1;
   }
-  if(sectionEnabled){
-    const points=sectionPoints(sliceY),y=points[0]?.point.y??sliceY;
-    for(const item of points){
+  if(sectionCut){
+    for(const item of sectionCut.points){
       const p=project(item.point,item.z);
       map.beginPath();map.arc(p.x,p.y,3.7,0,2*Math.PI);
       map.fillStyle=item.signal===null?'#778899':heat(item.signal);map.fill();
     }
-    const start={x:0,y},end={x:scene.width,y};
+    const [start,end]=cutEndpoints(sectionCut);
     map.setLineDash([4,4]);
-    for(const z of elevation) line(project(start,z),project(end,z),'#deedf893',1);
+    for(const z of elevation) line(project(start,z),project(end,z),'#d6acf9c0',1.5);
     map.setLineDash([]);
   }
   for(const [i,floor] of (scene.upperFloors??[]).entries()){
@@ -450,6 +477,10 @@ function draw(){
   }
   const stairs=[...(scene.upperFloors?.[floorLevel-1]?.stairs??[]),...(scene.upperFloors?.[floorLevel]?.stairs??[])];
   for(const stair of stairs) planStair(stair);
+  if(sectionCut){
+    const [start,end]=cutEndpoints(sectionCut);
+    map.setLineDash([6,4]);line(project(start),project(end),'#d7a2ff',2);map.setLineDash([]);
+  }
   map.textAlign='center';map.textBaseline='middle';map.font='650 13px system-ui';
   for(const r of floor.rooms){
     const p=project(center(r));map.fillStyle='#122f44';
@@ -562,19 +593,20 @@ function render(){
   canvas.classList.toggle('orbit',whole);
   const stairCount=(scene.upperFloors??[]).reduce((count,floor)=>count+(floor.stairs?.length??0),0);
   canvas.setAttribute('aria-label',whole?'可旋转的整栋 WiFi 覆盖模型'+(stairCount?`，含 ${stairCount} 段楼梯`:''):'本层户型与预测热图');
-  el('section-controls').hidden=!whole;el('building-controls').hidden=!whole;el('compass').hidden=whole;
-  el('section-slider').hidden=!sectionEnabled;
-  el('weak-filter').hidden=!volumeEnabled;
+  el('building-controls').hidden=!whole;el('compass').hidden=whole;
+  el('interior-control').hidden=!whole;el('volume-control').hidden=!whole;
+  el('weak-filter').hidden=!whole||!volumeEnabled;
   el<HTMLInputElement>('weak-only').checked=weakOnly;
   el<HTMLInputElement>('interior-toggle').checked=interiorView;
   el('map-legend').hidden=!trace||(whole&&(interiorView||validationOverlay));
   el('residual-legend').hidden=!(whole&&validationOverlay);
   el<HTMLInputElement>('volume-toggle').checked=volumeEnabled;
   el<HTMLInputElement>('section-toggle').checked=sectionEnabled;
-  el('section-position').textContent=numberText(sectionPoints(scene.depth*sectionPosition)[0]?.point.y??scene.depth*sectionPosition)+' m';
+  updateSection();
   floorHeat=[];
   el<HTMLInputElement>('volume-toggle').disabled=!trace;
-  el<HTMLInputElement>('section-toggle').disabled=!trace;
+  const sectionToggle=el<HTMLInputElement>('section-toggle');
+  sectionToggle.disabled=!trace;sectionToggle.title=trace?'':'当前方案需要先求解覆盖。';
   el('solver-status').textContent=trace?`${solverNames[trace.solver]} · ${trace.source}`:'待求解';
   el('source').lastChild!.textContent=' '+origin;
   const floor=floorsOf(scene)[floorLevel], floorCount=floorPicker.options.length;
@@ -612,7 +644,7 @@ function render(){
     return !best||Math.hypot(best.point.x-probe.x,best.point.y-probe.y)>distance?item:best;
   },undefined);
   const readout=trace
-    ? whole?(sectionEnabled?'显示最近求解网格列与各采样高度':volumeEnabled?'Sionna RT 三维采样点 · 拖动旋转':'已匹配 Sionna RT 结果 · 可切换信号点云')
+    ? whole?(sectionEnabled?'紫色虚线标记当前剖面':volumeEnabled?'Sionna RT 三维采样点 · 拖动旋转':'已匹配 Sionna RT 结果 · 可切换信号点云')
       : room?local?.signal!=null?`${room.name}最近网格点 ${db(local.signal)}`:`${room.name}附近没有可显示的 RSSI`:'点击任意房间查看最近网格点'
     : mode==='single'?'等待匹配的射线追踪结果':'当前布局尚无接入与回程联合结果';
   el('point-readout').textContent=whole&&validationOverlay&&experiment?(experiment.synthetic?'合成数据 · ':'实测留出点 · ')+metricNames[evaluationModel]+'误差 · 拖动旋转':readout;
@@ -826,6 +858,7 @@ function currentPlacement():PlacementPlan{
 }
 function setScene(next:Scene,label:string,plan?:PlacementPlan,level=0,previousProbe?:Point){
   scene=next;origin=label;example='';floorLevel=level;
+  sectionEnabled=false;cutLocation=undefined;
   resetPlacement();
   main=plan?.main??center(scene.rooms[0]);relay=plan?.relay??center(scene.rooms[Math.min(1,scene.rooms.length-1)]);
   probe=previousProbe&&inside(previousProbe)?previousProbe:center(floorsOf(scene)[level].rooms.at(-1)!,level);
@@ -844,6 +877,7 @@ function loadExample(id:string){
   if(!entry) return;
   scene=structuredClone(entry.scene);example=id;origin=entry.name;
   floorLevel=0;view='building';mapTool='probe';
+  sectionEnabled=false;cutLocation=undefined;
   main=entry.main;relay=entry.relay;probe=entry.probe;
   resetPlacement();
   if(entry.placement){
@@ -954,6 +988,7 @@ el('candidate-cancel').addEventListener('click',()=>{
 el('placement-focus').addEventListener('click',()=>{
   if(!focus) return;
   probe=focus;floorLevel=levelOf(probe);view='2d';mapTool='probe';markingCandidate=undefined;
+  if(sectionEnabled) cutLocation=probe;
   el('placement-status').textContent='已定位到夹层书桌。';render();
 });
 function drawSoon(){
@@ -976,8 +1011,9 @@ canvas.addEventListener('pointermove',event=>{
 canvas.addEventListener('lostpointercapture',()=>{drag=undefined;});
 el<HTMLInputElement>('section-toggle').addEventListener('change',event=>{
   sectionEnabled=(event.currentTarget as HTMLInputElement).checked;
-  if(sectionEnabled){volumeEnabled=false;interiorView=false;validationOverlay=false;}
+  if(sectionEnabled){volumeEnabled=false;interiorView=false;validationOverlay=false;cutLocation??=probe;}
   render();
+  if(sectionEnabled) el('section-panel').scrollIntoView({block:'nearest'});
 });
 el<HTMLInputElement>('volume-toggle').addEventListener('change',event=>{
   volumeEnabled=(event.currentTarget as HTMLInputElement).checked;
@@ -993,11 +1029,36 @@ el<HTMLInputElement>('weak-only').addEventListener('change',event=>{
   weakOnly=(event.currentTarget as HTMLInputElement).checked;
   render();
 });
-el<HTMLInputElement>('section-depth').addEventListener('input',event=>{
-  sectionPosition=(event.currentTarget as HTMLInputElement).valueAsNumber/100;
-  el('section-position').textContent=numberText(sectionPoints(scene.depth*sectionPosition)[0]?.point.y??scene.depth*sectionPosition)+' m';
-  drawSoon();
+function refreshSection(){updateSection();drawSoon();}
+sectionSlider.addEventListener('input',()=>{
+  if(!sectionCut) return;
+  cutLocation={...(cutLocation??probe),[cutAxis]:sectionCut.lines[sectionSlider.valueAsNumber]};
+  refreshSection();
 });
+el('section-axes').addEventListener('click',event=>{
+  const axis=(event.target as HTMLElement).closest('button')?.dataset.axis;
+  if(axis!=='x'&&axis!=='y') return;
+  cutAxis=axis;refreshSection();
+});
+sectionPlan.addEventListener('click',event=>{
+  if(!sectionUnproject) return;
+  const rect=sectionPlan.getBoundingClientRect();
+  const point=sectionUnproject(event.clientX-rect.left,event.clientY-rect.top);
+  if(point.x<0||point.x>scene.width||point.y<0||point.y>scene.depth) return;
+  cutLocation=point;refreshSection();
+});
+el('section-probe').addEventListener('click',()=>{cutLocation=probe;refreshSection();});
+el('section-stair').addEventListener('click',()=>{
+  const stairs=(scene.upperFloors??[]).flatMap((floor,level)=>(floor.stairs??[]).map(stair=>({stair,level:level+1})));
+  const choice=stairs.sort((a,b)=>Math.abs(a.level-floorLevel)-Math.abs(b.level-floorLevel))[0];
+  if(!choice) return;
+  const {from,to}=choice.stair;
+  cutLocation={x:(from.x+to.x)/2,y:(from.y+to.y)/2};
+  cutAxis=Math.abs(to.x-from.x)>=Math.abs(to.y-from.y)?'y':'x';
+  refreshSection();
+});
+const sectionResize=new ResizeObserver(drawSectionCharts);
+sectionResize.observe(sectionPlan);sectionResize.observe(sectionProfile);
 canvas.addEventListener('click',event=>{
   if(view==='building') return;
   const rect=canvas.getBoundingClientRect(), p={...unproject({x:event.clientX-rect.left,y:event.clientY-rect.top}),level:floorLevel};
@@ -1012,7 +1073,10 @@ canvas.addEventListener('click',event=>{
   }else if(mapTool==='main'||mapTool==='relay'){
     const error=moveNode(mapTool,p);
     el('placement-status').textContent=error||`已移动${placementLabel(mapTool)}。`;
-  }else if(inside(p)) probe=p;
+  }else if(inside(p)){
+    probe=p;
+    if(sectionEnabled) cutLocation=probe;
+  }
   render();
 });
 for(const key of ['power','target'] as const) el<HTMLInputElement>(key).addEventListener('change',event=>{
