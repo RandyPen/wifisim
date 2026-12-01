@@ -120,9 +120,11 @@ function marker(p:Point,label:string,color:string,diamond=false,z=0){
   else{map.beginPath();map.arc(pin.x,pin.y,7,0,Math.PI*2);map.fillStyle=color;map.fill();map.strokeStyle='#fff';map.lineWidth=1.5;map.stroke();}
   map.shadowBlur=0;
   map.font='600 11px system-ui';map.textAlign='center';map.textBaseline='middle';
-  const width=map.measureText(label).width+12;
-  map.fillStyle='#142b3e';map.beginPath();map.roundRect(pin.x-width/2,pin.y-28,width,16,4);map.fill();
-  map.fillStyle='#edf8ff';map.fillText(label,pin.x,pin.y-20);
+  const width=Math.min(map.measureText(label).width+12,canvas.clientWidth-12);
+  const x=Math.max(4+width/2,Math.min(canvas.clientWidth-4-width/2,pin.x));
+  const y=Math.max(5,Math.min(canvas.clientHeight-21,pin.y-28));
+  map.fillStyle='#142b3e';map.beginPath();map.roundRect(x-width/2,y,width,16,4);map.fill();
+  map.fillStyle='#edf8ff';map.fillText(label,x,y+8,width-12);
 }
 function paintCandidates(elevation?:number[],onlyLevel?:number){
   if(!el<HTMLDetailsElement>('placement').open) return;
@@ -389,7 +391,8 @@ function paintBuilding(w:number,h:number){
     const corners=floor.rooms.flatMap(r=>roomRect(r.x,r.y,r.w,r.h,elevation[level]));
     const p=corners.reduce((left,right)=>left.x<=right.x?left:right);
     map.font='700 11px system-ui';map.textBaseline='bottom';map.textAlign='left';map.fillStyle=interiorView?'#2b4651':'#e4f3f9';
-    map.fillText(floorName(scene,level),p.x+3,p.y-4);
+    const x=Math.max(5,Math.min(p.x+3,canvas.clientWidth-55));
+    map.fillText(floorName(scene,level),x,p.y-4,Math.min(115,canvas.clientWidth-x-5));
   }
   if(validationOverlay&&experiment){
     for(const row of evaluated){
@@ -607,7 +610,11 @@ function render(){
   el<HTMLInputElement>('volume-toggle').disabled=!trace;
   const sectionToggle=el<HTMLInputElement>('section-toggle');
   sectionToggle.disabled=!trace;sectionToggle.title=trace?'':'当前方案需要先求解覆盖。';
-  el('solver-status').textContent=trace?`${solverNames[trace.solver]} · ${trace.source}`:'待求解';
+  const solverStatus=el('solver-status');
+  const solverText=trace?`${solverNames[trace.solver]} · ${trace.source}`:'待求解';
+  if(solverStatus.textContent!==solverText) solverStatus.textContent=solverText;
+  solverStatus.dataset.ready=String(Boolean(trace));
+  el('viewer-solve-action').hidden=Boolean(trace)||mode!=='single';
   el('source').lastChild!.textContent=' '+origin;
   const floor=floorsOf(scene)[floorLevel], floorCount=floorPicker.options.length;
   floorPicker.value=String(floorLevel);
@@ -869,7 +876,7 @@ function setScene(next:Scene,label:string,plan?:PlacementPlan,level=0,previousPr
     el<HTMLInputElement>('antenna-tilt').value=String(antenna.tilt);
     el<HTMLDetailsElement>('placement').open=Boolean(candidates.length||placement.main.rule!=='free'||placement.relay.rule!=='free');
   }
-  el('notice').textContent=scene.notes.join('　');
+  el('scene-notes').textContent=scene.notes.join('　');el('notice').textContent='';
   syncFloors();render();
 }
 function loadExample(id:string){
@@ -885,7 +892,7 @@ function loadExample(id:string){
     placement.main.rule='fixed';placement.relay.rule='candidates';
     el<HTMLDetailsElement>('placement').open=true;
   }
-  el('notice').textContent=scene.notes.join('　');
+  el('scene-notes').textContent=scene.notes.join('　');el('notice').textContent='';
   syncFloors();render();
 }
 function resetPlacement(){
@@ -913,7 +920,7 @@ function grouped(root:HTMLElement,key:string,fn:(value:string)=>void){
 }
 grouped(bands,'band',v=>{band=Number(v) as Band;});
 const routerPicker=el<HTMLSelectElement>('router-profile');
-routerPicker.replaceChildren(...routerProfiles.map(profile=>new Option(`${profile.name} · ${profile.standard}`,profile.id)),new Option('通用自订天线','generic'));
+routerPicker.replaceChildren(...routerProfiles.map(profile=>new Option(profile.name,profile.id)),new Option('通用自订天线','generic'));
 routerPicker.value=archerC7.id;
 routerPicker.addEventListener('change',()=>{
   const hardware=routerPicker.value==='generic'?undefined:routerProfile(routerPicker.value);
@@ -1096,9 +1103,10 @@ for(const [id,key] of [['antenna-azimuth','azimuth'],['antenna-tilt','tilt']] as
     antenna[key]=field.valueAsNumber;render();
   });
 }
-el('show-ray-tools').addEventListener('click',()=>{
+function openRayTools(){
   const section=el<HTMLDetailsElement>('ray-trace');section.open=true;section.scrollIntoView({block:'center'});
-});
+}
+for(const id of ['show-ray-tools','viewer-solve-action']) el(id).addEventListener('click',openRayTools);
 el('reset').addEventListener('click',()=>{
   band=5;mode='single';power=20;target=-67;antenna={...defaultAntenna};
   gridSolver='radio-map';gridSolverPicker.value=gridSolver;

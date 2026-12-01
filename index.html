@@ -16,7 +16,8 @@
 <main>
 <section class="intro"><div><h1>你家的 WiFi，先模拟再买</h1><p>用住房照片建立三维户型，找到信号盲区，比较路由器、中继器和 Mesh。</p></div><span id="source" class="source"><i></i> 示例户型</span></section>
 <div class="workspace">
-<aside class="controls" aria-label="规划设置">
+<aside class="controls" aria-label="规划设置" id="planning-controls" tabindex="-1">
+  <a class="quiet settings-back" href="#workbench">返回覆盖图</a>
   <section class="panel setup">
     <h2><span class="step">1</span> 户型与照片</h2>
     <div class="photo-action">
@@ -27,7 +28,7 @@
     <label class="example-picker">示例户型<select id="examples" aria-label="选择示例户型"><option value="">自订户型</option></select></label>
     <div class="side-actions"><button type="button" class="quiet" id="edit">编辑户型</button><button type="button" class="quiet" id="load">导入 JSON</button><button type="button" class="quiet" id="reset">重置示例</button></div>
     <input id="import" type="file" accept=".json,application/json" hidden>
-    <p id="notice" class="notice" role="status"></p>
+    <p id="scene-notes" class="setup-note"></p><p id="notice" class="notice" role="status"></p>
   </section>
   <section class="panel settings">
     <h2><span class="step">2</span> WiFi 仿真</h2>
@@ -36,14 +37,17 @@
     <div class="segments" id="bands" role="group" aria-label="模拟频段">
       <button type="button" data-band="2.4" aria-pressed="false">2.4 GHz</button><button type="button" data-band="5" aria-pressed="true">5 GHz</button><button type="button" data-band="6" aria-pressed="false">6 GHz</button>
     </div>
-    <div id="router-evidence" class="router-evidence"><div id="router-metadata"></div><a id="router-report" target="_blank" rel="noopener noreferrer">功率报告</a><a id="router-gain-report" target="_blank" rel="noopener noreferrer" hidden>天线报告</a><a data-router-spec target="_blank" rel="noopener noreferrer">产品规格</a><button type="button" id="show-router" class="quiet" aria-haspopup="dialog">查看路由器 3D</button></div>
-    <label class="example-picker">三维覆盖求解器<select id="grid-solver"><option value="radio-map">RadioMapSolver · 网格功率</option><option value="paths">PathSolver · 相干多径</option></select></label>
     <div class="field-label">组网方案</div>
     <div id="modes" class="mode-list">
       <button type="button" data-mode="single" aria-pressed="true"><span class="mode-icon">◉</span><span>单路由器</span><i></i></button>
       <button type="button" data-mode="repeater" aria-pressed="false"><span class="mode-icon">◧</span><span>路由器 + 中继器</span><i></i></button>
       <button type="button" data-mode="mesh" aria-pressed="false"><span class="mode-icon">◇</span><span>双节点无线 Mesh</span><i></i></button>
     </div>
+    <div id="router-evidence" class="router-evidence">
+      <details><summary>射频参数与来源</summary><div id="router-metadata"></div><a id="router-report" target="_blank" rel="noopener noreferrer">功率报告</a><a id="router-gain-report" target="_blank" rel="noopener noreferrer" hidden>天线报告</a><a data-router-spec target="_blank" rel="noopener noreferrer">产品规格</a></details>
+      <button type="button" id="show-router" class="quiet" aria-haspopup="dialog">查看路由器 3D</button>
+    </div>
+    <label class="example-picker">三维覆盖求解器<select id="grid-solver"><option value="radio-map">网格功率</option><option value="paths">相干多径</option></select></label>
     <details id="doors"><summary>门状态与材质</summary><div id="door-list" class="door-list"></div></details>
     <details><summary>发射功率与天线方向</summary><div class="advanced">
       <label>发射功率 <input id="power" type="number" min="0" max="30" value="20" aria-label="发射功率"> dBm</label>
@@ -55,11 +59,12 @@
     </div></details>
   </section>
 </aside>
-<section class="viewer" aria-label="户型仿真">
-  <div class="viewer-toolbar"><div><h2>覆盖工作台</h2><span id="scene-meta"></span></div>
-  <div class="view-controls"><label id="floor-control" hidden>楼层 <select id="floors" aria-label="选择楼层"></select></label><div id="views" class="views" role="group" aria-label="视图"><button type="button" data-view="building" aria-pressed="true">整栋 3D</button><button type="button" data-view="3d" aria-pressed="false">单层 3D</button><button type="button" data-view="2d" aria-pressed="false">平面</button></div></div></div>
+<section class="viewer" id="workbench" aria-label="户型仿真" tabindex="-1">
+  <div class="viewer-toolbar"><div class="viewer-heading"><h2>覆盖工作台</h2><span id="scene-meta"></span></div>
+  <a class="quiet settings-jump" href="#planning-controls">户型与 WiFi 设置</a>
+  <div class="view-controls"><label id="floor-control" hidden>楼层 <select id="floors" aria-label="选择楼层"></select></label><div id="views" class="views" role="group" aria-label="视图"><button type="button" data-view="building" aria-pressed="true">整栋 3D</button><button type="button" data-view="3d" aria-pressed="false">单层 3D</button><button type="button" data-view="2d" aria-pressed="false">平面热图</button></div></div></div>
+  <div class="map-status" aria-label="当前仿真设置"><span id="map-band">5 GHz</span><span id="map-mode">单路由器</span><span id="solver-status" aria-live="polite"></span></div>
   <div class="viewport" id="viewport"><canvas id="map" aria-label="户型与预测热图"></canvas>
-    <div class="map-status"><span id="map-band">5 GHz</span><span id="map-mode">单路由器</span><span id="solver-status"></span></div>
     <div class="map-legend" id="map-legend"><span>信号强度</span><div class="gradient"></div><div class="legend-scale"><span>≤−90</span><span>≥−25 dBm</span></div></div>
     <div id="building-controls" class="building-controls"><button type="button" id="rotate-left" aria-label="向左旋转模型">↶</button><button type="button" id="rotate-right" aria-label="向右旋转模型">↷</button></div>
     <div id="residual-legend" class="map-legend residual-legend" hidden><span>预测减参考</span><div><i></i> 低估　<i></i> 高估</div><span>点越大，偏差越大</span></div>
@@ -73,7 +78,7 @@
       <label id="weak-filter"><input type="checkbox" id="weak-only"> 只看弱信号</label>
       <label><input type="checkbox" id="section-toggle" aria-controls="section-panel"> 选择信号剖面</label>
     </div>
-    <div id="point-readout" aria-live="polite"></div>
+    <div class="viewer-readout"><div id="point-readout" aria-live="polite"></div><button type="button" class="quiet" id="viewer-solve-action" hidden>查看求解步骤</button></div>
   </div>
   <section class="signal-section" id="section-panel" aria-labelledby="section-title" hidden>
     <div class="section-toolbar">
