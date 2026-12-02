@@ -1,10 +1,12 @@
 import {calculateCoverage,type CoverageReply,type CoverageSettings} from './browser-coverage';
+import {setLocale,type Locale} from './i18n';
 
 const scope=self as unknown as {
-  onmessage:((event:MessageEvent<{id:number,settings:CoverageSettings}>)=>void)|null;
+  onmessage:((event:MessageEvent<{id:number,settings:CoverageSettings,locale:Locale}>)=>void)|null;
   postMessage:(reply:CoverageReply)=>void;
 };
-scope.onmessage=({data:{id,settings}})=>{
+scope.onmessage=({data:{id,settings,locale}})=>{
+  setLocale(locale);
   try{
     scope.postMessage({id,grid:calculateCoverage(settings)});
   }catch(error){

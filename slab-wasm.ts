@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import type {SlabKernel} from './slab-fdtd';
 
 type WasmExports={
@@ -14,7 +15,7 @@ export function slabWasmKernel(instance:WebAssembly.Instance):SlabKernel{
   return (epsilon,mesh)=>{
     const {nodes,padding,slabCells,steps,recordFrom,source,omega,courant}=mesh;
     if(!wasm.solve(nodes,padding,slabCells,steps,recordFrom,source,omega,courant,epsilon)){
-      throw new Error('网格超出 WASM 求解器范围。');
+      throw new Error(t("网格超出 WASM 求解器范围。"));
     }
     const output=new Float64Array(wasm.memory.buffer,wasm.output(),nodes*2);
     return Float64Array.from(output.subarray(0,nodes),(real,index)=>Math.hypot(real,output[index+nodes]));

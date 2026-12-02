@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import {elevations,floorName,floorsOf,type Point,type Scene} from './radio';
 import type {TracePoint} from './trace-display';
 
@@ -16,7 +17,7 @@ function setup(canvas:HTMLCanvasElement){
   const {width,height}=canvas.getBoundingClientRect();
   if(!width||!height) return undefined;
   const ctx=canvas.getContext('2d');
-  if(!ctx) throw new Error('当前浏览器无法显示剖面画布。');
+  if(!ctx) throw new Error(t("当前浏览器无法显示剖面画布。"));
   const dpi=Math.min(devicePixelRatio||1,2);
   canvas.width=Math.round(width*dpi);canvas.height=Math.round(height*dpi);ctx.scale(dpi,dpi);
   ctx.font='11px system-ui';ctx.textBaseline='middle';

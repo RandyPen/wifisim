@@ -1,6 +1,7 @@
 import {slabExperimentWith,type SlabKernel} from './slab-fdtd';
 import {slabWasmImports,slabWasmKernel} from './slab-wasm';
-type Request={id:number,parameters:[number,number,number,number]};
+import {setLocale,type Locale} from './i18n';
+type Request={id:number,parameters:[number,number,number,number],locale:Locale};
 type Reply={id:number,result:ReturnType<typeof slabExperimentWith>}|{id:number,error:string};
 const scope=self as unknown as {
   onmessage:((event:MessageEvent<Request>)=>void)|null;
@@ -13,7 +14,8 @@ function loadKernel(){
 }
 let kernel:Promise<SlabKernel>|undefined;
 
-scope.onmessage=async({data:{id,parameters}})=>{
+scope.onmessage=async({data:{id,parameters,locale}})=>{
+  setLocale(locale);
   try{
     kernel??=loadKernel();
     const result=slabExperimentWith(await kernel,...parameters);

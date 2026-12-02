@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import type {Point} from './radio';
 import {archerC7,routerProfiles} from './router-profile';
 
@@ -104,7 +105,7 @@ export function paintRouter(
   }
   const screen=([x,y,z]:Vertex)=>project({x,y},z);
   const faces=meshes.get(id);
-  if(!faces) throw new Error(`未知路由器模型 ${id}。`);
+  if(!faces) throw new Error(t("未知路由器模型 {0}。", id));
   const projected=faces.map(face=>{
     const vertices=face.vertices.map(transform);
     const points=vertices.map(screen);

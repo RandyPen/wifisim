@@ -1,5 +1,7 @@
 # WiFiSim
 
+简体中文版位于 `/`，英文版位于 `/en`。[Vercel 部署指南 / Deployment guide](DEPLOY-VERCEL.md)
+
 在浏览器用住房照片建立可编辑户型（最多四层），直接计算 2.4、5、6 GHz 的三维覆盖，调整无线节点摆位并用实测 RSSI 验证。
 
 ## 本地运行

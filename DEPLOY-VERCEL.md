@@ -1,0 +1,73 @@
+# 在 Vercel 部署 WiFiSim
+
+[English instructions](#deploy-wifisim-on-vercel)
+
+## 1. 本地检查
+
+在包含 `package.json` 与 `vercel.json` 的目录（本项目中的 `site`）运行：
+
+```sh
+bun test
+bun run dev
+```
+
+打开终端显示的本地地址。默认路径 `/` 是简体中文版，`/en` 是英文版。两版共用户型、覆盖计算和 WebAssembly 内核。
+
+## 2. 连接 Vercel
+
+**从 Git 导入。** 将项目放在你有访问权限的 Git 仓库中。在 Vercel 选择 **Add New → Project**，导入仓库。若仓库根目录已包含 `package.json` 和 `vercel.json`，保留根目录 `.`；若文件位于仓库的 `site` 子目录，设置 **Root Directory** 为 `site`。框架选择 **Other**。仓库中的配置使用 Bun 构建并发布 `dist/client`，两个 Kimi 路由由 `api/` 下的 Vercel Functions 处理。
+
+**从本机命令行部署。** 进入同一个目录，用自己的 Vercel 账号创建预览。检查预览后再发布生产版。
+
+```sh
+bunx vercel@latest login
+bunx vercel@latest deploy
+bunx vercel@latest deploy --prod
+```
+
+首次链接时，选择你的个人或团队空间和项目。本项目不需要数据库、GPU 或环境变量。照片建模和采购建议使用访问者在页面上输入的 Kimi API Key；覆盖仿真和透射实验直接在浏览器运行。
+
+## 3. 检查预览
+
+1. 打开 `/` 和 `/en`，确认语言切换、楼层选择和设备摆位正常。
+2. 打开平板透射实验，确认可重算。若 WASM 加载失败，请确认 `/slab-fdtd.wasm` 返回 `application/wasm`。
+3. 打开照片建模，用自己的 Kimi Key 和对应账号地区试一张照片。照片在上传前压缩，应用把请求限制在 4 MB 内，以适配 Vercel Functions 的标准 4.5 MB 上限。
+4. 若 Kimi 任务遇到平台超时，检查项目的 **Fluid Compute** 和函数时长设置。项目为两个 Kimi 函数配置了 100 秒，应用请求超时为 90 秒。
+
+[Vercel 构建设置](https://vercel.com/docs/builds/configure-a-build) · [Bun Functions](https://vercel.com/docs/functions/runtimes/bun) · [函数限制](https://vercel.com/docs/functions/limitations)
+
+# Deploy WiFiSim on Vercel
+
+## 1. Run it locally
+
+Run these commands in the directory containing `package.json` and `vercel.json`, which is `site` in this workspace:
+
+```sh
+bun test
+bun run dev
+```
+
+The local URL printed in your terminal serves Simplified Chinese at `/` and English at `/en`. Both share the same simulation and WASM code.
+
+## 2. Deploy a preview
+
+**Git import.** Push the project to a repository you control, then select **Add New → Project** in Vercel. Set **Root Directory** to `.` when the two configuration files are at the repository root, or to `site` when they are in that subdirectory. Select **Other** as the framework preset. The committed configuration runs `bun run build`, publishes `dist/client`, and registers the two functions in `api/`.
+
+**Vercel CLI.** From the same directory, sign in and create a preview. Use the last command only after reviewing the preview.
+
+```sh
+bunx vercel@latest login
+bunx vercel@latest deploy
+bunx vercel@latest deploy --prod
+```
+
+Choose your own account scope and project when prompted. The project requires no database, GPU, or environment variables. Visitors enter their own Kimi API key for photo modeling and purchasing advice. Coverage and the slab experiment run in the browser.
+
+## 3. Verify the preview
+
+1. Visit `/` and `/en`. Switch languages, choose a floor, and move a device.
+2. Open the slab experiment and change a parameter. If it fails to load, check that `/slab-fdtd.wasm` is served as `application/wasm`.
+3. Test one photo using your Kimi API key and its account region. Images are compressed before upload and the app caps requests at 4 MB, below Vercel Functions’ standard 4.5 MB limit.
+4. If a Kimi function times out, check **Fluid Compute** and your plan’s function duration. The project configures a 100-second function duration with a 90-second application timeout.
+
+[Build settings](https://vercel.com/docs/builds/configure-a-build) · [Bun Functions](https://vercel.com/docs/functions/runtimes/bun) · [Function limits](https://vercel.com/docs/functions/limitations)

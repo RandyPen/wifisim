@@ -179,3 +179,59 @@ a.flow-title:hover{text-decoration:underline}
 #floor-plan,#wifi-setup,#wave-lab{scroll-margin-top:14px}
 @media(max-width:560px){.simulation-flow ol{grid-template-columns:repeat(2,minmax(0,1fr))}.simulation-flow li:last-child{grid-column:1/-1}}
 @media(max-width:400px){.simulation-flow li{padding:10px}.flow-title{font-size:13px}}
+
+:root{--ink:#17303e;--muted:#4b6272;--line:#d4e0e7;--sheet:#edf3f6;--blue:#185ab5;font-family:"Aptos","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+.header-actions{margin-inline-start:auto;display:flex;align-items:center;gap:8px;min-width:0}
+.header-export{margin:0;white-space:nowrap}
+.language-switch{display:flex;border:1px solid var(--line);border-radius:9px;padding:2px;gap:2px;flex:none}
+.language-switch a{display:grid;place-items:center;padding:6px 8px;text-decoration:none;border-radius:6px;color:#3d5a6d;font-size:13px}
+.language-switch [aria-current="page"]{color:#0e478a;background:#e6effa;font-weight:750}
+main{padding-block-start:28px}
+.intro{margin-bottom:17px}
+.intro h1{font-size:clamp(28px,3.4vw,46px);margin-bottom:6px}
+.intro p{max-width:55ch;font-size:15px}
+.simulation-flow{margin-bottom:16px}
+.simulation-flow li{padding:10px 13px}
+.network-panel{border-top:1px solid var(--line);background:#f5f8fa}
+.network-panel>summary{display:flex;align-items:baseline;gap:8px 12px;flex-wrap:wrap;padding:10px 13px;color:var(--ink);list-style:none}
+.network-panel>summary::-webkit-details-marker{display:none}
+.network-panel>summary::before{content:"›";font-size:19px;line-height:.8;color:#38638a}
+.network-panel[open]>summary::before{transform:rotate(90deg)}
+.network-panel>summary span{font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted)}
+.network-panel .device-placement{border:0;padding-top:0}
+.device-placement-card{background:#fff}
+.device-network-actions .quiet{color:#174d85;border-color:#b9cfea}
+.viewer-toolbar{border-bottom:1px solid var(--line)}
+.map-status{padding-block:6px}
+.viewer-footer{padding:10px 13px}
+#map-mode{white-space:normal}
+@media(max-width:700px){
+  .header-note{display:none}
+  main{padding-block-start:18px}
+  .header-actions,.header-inner{gap:6px}
+  .header-export,.language-switch a{font-size:12px}
+  .header-export{padding-inline:8px}
+  .compare-heading{align-items:center}
+}
+@media(max-width:390px){
+  .brand{font-size:22px}
+  .brand-mark{width:27px;height:27px;font-size:21px;margin-inline-end:1px}
+  .language-switch a{padding-inline:6px}
+}
+.network-panel .device-placement{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));align-items:start}
+.network-panel .device-placement-card{align-items:end;align-content:start;gap:5px 8px}
+.network-panel .device-placement-name{display:flex;align-items:baseline;gap:4px 8px;flex:1 1 100%;flex-wrap:wrap}
+.network-panel .device-placement-name span{font-size:12px}
+.network-panel .device-placement-card select{max-width:min(180px,100%)}
+.network-panel .extra-device-cards{display:grid;grid-column:1/-1;min-width:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));align-items:start;gap:7px;max-height:232px;overflow:auto;overscroll-behavior:contain}
+.network-panel .extra-device-cards:empty{display:none}
+@media(max-width:560px){
+  .simulation-flow ol{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .simulation-flow li:last-child{grid-column:auto}
+  .simulation-flow li{padding:8px 6px}
+  .simulation-flow .flow-title{font-size:12px;gap:4px;align-items:flex-start}
+  .simulation-flow .step{width:18px;height:18px;font-size:10px}
+  .simulation-flow #flow-scene,.simulation-flow #flow-device,.simulation-flow #flow-status{display:none}
+  .simulation-flow button{margin:4px 0 0;font-size:11px;min-height:28px;padding:3px 5px}
+  .viewer-heading{flex-basis:110px}
+}

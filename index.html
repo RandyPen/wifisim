@@ -5,13 +5,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="从住房照片到三维户型、WiFi 覆盖和组网方案。">
 <title>WiFiSim · 家庭 WiFi 规划</title>
+<link rel="alternate" hreflang="zh-Hans" href="/">
+<link rel="alternate" hreflang="en" href="/en">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header><div class="header-inner">
-  <a class="brand" href="/" aria-label="WiFiSim 首页"><span class="brand-mark" aria-hidden="true">◔</span> WiFi<span>Sim</span></a>
+  <a class="brand" data-home href="/" aria-label="WiFiSim 首页"><span class="brand-mark" aria-hidden="true">◔</span> WiFi<span>Sim</span></a>
   <span class="header-note">家庭网络规划</span>
-  <button class="quiet header-export" id="export" type="button">导出户型</button>
+  <div class="header-actions">
+    <nav class="language-switch" aria-label="语言"><a href="/" lang="zh-Hans" hreflang="zh-Hans" data-language="zh-Hans">&#20013;&#25991;</a><a href="/en" lang="en" hreflang="en" data-language="en">English</a></nav>
+    <button class="quiet header-export" id="export" type="button">导出户型</button>
+  </div>
 </div></header>
 <main>
 <section class="intro"><div><h1>你家的 WiFi，先模拟再买</h1><p>用照片建户型，找 WiFi 弱区，试设备摆位。</p></div><span id="source" class="source"><i></i> 示例户型</span></section>
@@ -72,11 +77,12 @@
   <a class="quiet settings-jump" href="#planning-controls">户型与 WiFi 设置</a>
   <div class="view-controls"><label id="floor-control" hidden>楼层 <select id="floors" aria-label="选择楼层"></select></label><div id="views" class="views" role="group" aria-label="视图"><button type="button" data-view="building" aria-pressed="true">整栋 3D</button><button type="button" data-view="3d" aria-pressed="false">单层 3D</button><button type="button" data-view="2d" aria-pressed="false">平面热图</button></div></div></div>
   <div class="map-status" aria-label="当前仿真设置"><span id="map-band">5 GHz</span><span id="map-mode">单路由器</span><span id="solver-status" aria-live="polite"></span></div>
+  <details class="network-panel" id="network-panel" open>
+    <summary><strong>网络设备</strong><span id="network-device-count"></span></summary>
   <div class="device-placement" role="group" aria-label="设备楼层与摆位">
     <div class="device-network-actions">
       <button type="button" class="quiet" id="add-router">添加路由器</button>
       <button type="button" class="quiet" id="add-repeater">添加中继器</button>
-      <span id="network-device-count"></span>
     </div>
     <div class="device-placement-card" id="placement-card-main">
       <div class="device-placement-name"><strong>主路由</strong><span id="current-floor-main"></span><button type="button" id="placement-rules-main" class="placement-rule-link" hidden>调整摆位限制</button></div>
@@ -95,6 +101,7 @@
       <button type="button" class="quiet" id="cancel-move">取消摆位</button>
     </div>
   </div>
+  </details>
   <div class="viewport" id="viewport"><canvas id="map" aria-label="户型与预测热图"></canvas>
     <div class="map-legend" id="map-legend"><span>信号强度</span><div class="gradient"></div><div class="legend-scale"><span>≤−90</span><span>≥−25 dBm</span></div></div>
     <div id="building-controls" class="building-controls"><button type="button" id="rotate-left" aria-label="向左旋转模型">↶</button><button type="button" id="rotate-right" aria-label="向右旋转模型">↷</button></div>
@@ -194,7 +201,7 @@
     <p id="wave-result" class="wave-result" role="status"></p>
     <canvas id="wave-plot" aria-label="沿传播方向的归一化电场振幅，阴影表示介质平板" hidden></canvas>
     <p>蓝线为数值振幅，阴影为平板，虚线为解析透射振幅。此实验使用一维无损平板。</p>
-    <div class="trace-actions"><a class="quiet" href="https://ieeexplore.ieee.org/abstract/document/1138693" target="_blank" rel="noopener noreferrer">Yee 方法</a><a class="quiet" href="https://www.itu.int/rec/R-REC-P.2040-4-202509-I/en" target="_blank" rel="noopener noreferrer">ITU‑R P.2040</a><a class="quiet" href="/slab-fdtd.ts" download="slab-fdtd.ts">下载 MIT 源码</a></div>
+    <div class="trace-actions"><a class="quiet" href="https://ieeexplore.ieee.org/abstract/document/1138693" target="_blank" rel="noopener noreferrer">Yee 方法</a><a class="quiet" href="https://www.itu.int/rec/R-REC-P.2040-4-202509-I/en" target="_blank" rel="noopener noreferrer">ITU‑R P.2040</a><a class="quiet" href="/slab-fdtd-wasm.rs" download="slab-fdtd-wasm.rs">下载 MIT 源码</a></div>
   </details>
   <details class="model-details"><summary>整屋模型的假设</summary><p>距离衰减取 1 米参考功率和距离指数 3。墙、门和楼板使用典型衰减参数。商业路由以公开传导功率与峰值增益估算辐射功率，使用全向近似。</p><p>附加路由器按有线接入计算。每台中继器选择支持当前频段且 5 GHz 回程最强的路由器，回程达 −75 dBm 才以 18 dBm 提供覆盖。热图显示各点最强的接入信号。模型不计算中继串联、同频干扰、吞吐或漫游。</p></details>
 </section>

@@ -1,3 +1,4 @@
+import {currentLocale,t} from './i18n';
 import type {slabExperimentWith} from './slab-fdtd';
 
 const lab=document.querySelector<HTMLDetailsElement>('#wave-lab')!;
@@ -14,7 +15,7 @@ const parameters=()=>inputs.map(input=>Number(input.value));
 function draw(){
   if(!result||!lab.open) return;
   const context=plot.getContext('2d');
-  if(!context) throw new Error('当前浏览器无法绘制电场图。');
+  if(!context) throw new Error(t("当前浏览器无法绘制电场图。"));
   const {width,height}=plot.getBoundingClientRect();
   if(width<80||height<80) return;
   const dpi=Math.min(devicePixelRatio||1,2);
@@ -49,31 +50,31 @@ function draw(){
 function solve(){
   result=undefined;
   plot.hidden=true;
-  status.textContent='正在浏览器中运行 WASM 求解器。';
+  status.textContent=t("正在浏览器中运行 WASM 求解器。");
   try{
     if(!worker){
       worker=new Worker('/wave-worker.js',{type:'module'});
       worker.addEventListener('message',({data}:MessageEvent<{id:number,result:WaveResult}|{id:number,error:string}>)=>{
         if(data.id!==requestId) return;
         if('error' in data){
-          status.textContent=`WASM 求解失败。 ${data.error}`;
+          status.textContent=t("WASM 求解失败。 {0}", data.error);
           return;
         }
         result=data.result;
         const {transmission,reference,dx}=result;
-        status.textContent=`浏览器 WASM · 透射功率 ${(transmission*100).toFixed(2)}% · 解析解 ${(reference*100).toFixed(2)}% · 相差 ${(Math.abs(transmission-reference)*100).toFixed(2)} 个百分点 · 网格 ${(dx*1000).toFixed(2)} mm`;
+        status.textContent=t("浏览器 WASM · 透射功率 {0}% · 解析解 {1}% · 相差 {2} 个百分点 · 网格 {3} mm", (transmission*100).toFixed(2), (reference*100).toFixed(2), (Math.abs(transmission-reference)*100).toFixed(2), (dx*1000).toFixed(2));
         plot.hidden=false;
         draw();
       });
       worker.addEventListener('error',event=>{
         worker?.terminate();
         worker=undefined;
-        status.textContent=`无法启动 WASM 求解器。 ${event.message}`;
+        status.textContent=t("无法启动 WASM 求解器。 {0}", event.message);
       });
     }
-    worker.postMessage({id:++requestId,parameters:parameters()});
+    worker.postMessage({id:++requestId,parameters:parameters(),locale:currentLocale()});
   }catch(error){
-    status.textContent=`无法启动 WASM 求解器。 ${error instanceof Error?error.message:String(error)}`;
+    status.textContent=t("无法启动 WASM 求解器。 {0}", error instanceof Error?error.message:String(error));
   }
 }
 
@@ -87,7 +88,7 @@ export function useWaveFrequency(frequencyMHz:number){
   const value=String(frequencyMHz);
   frequencyPicker.querySelector('[data-current-channel]')?.remove();
   if(!Array.from(frequencyPicker.options).some(option=>option.value===value)){
-    const option=new Option(`${(frequencyMHz/1000).toFixed(3)} GHz · 当前路由信道`,value);
+    const option=new Option(t("{0} GHz · 当前路由信道", (frequencyMHz/1000).toFixed(3)),value);
     option.dataset.currentChannel='';
     frequencyPicker.add(option);
   }

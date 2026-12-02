@@ -15,6 +15,8 @@
 // LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
+import {t} from './i18n';
+
 const speedOfLight=299_792_458;
 const courant=.9;
 
@@ -30,7 +32,7 @@ export type SlabKernel=(epsilon:number,mesh:SlabMesh)=>Float64Array;
 
 export function slabExperimentWith(solve:SlabKernel,frequencyMHz:number,permittivity:number,thickness:number,cellsPerWavelength:number){
   if(![frequencyMHz,permittivity,thickness,cellsPerWavelength].every(Number.isFinite)||frequencyMHz<=0||
-      permittivity<1||thickness<=0||cellsPerWavelength<12||cellsPerWavelength>96) throw new Error('无效的 FDTD 参数。');
+      permittivity<1||thickness<=0||cellsPerWavelength<12||cellsPerWavelength>96) throw new Error(t("无效的 FDTD 参数。"));
   const wavelength=speedOfLight/(frequencyMHz*1e6);
   const slabCells=Math.ceil(thickness/wavelength*Math.sqrt(permittivity)*cellsPerWavelength);
   const dx=thickness/slabCells;
@@ -38,7 +40,7 @@ export function slabExperimentWith(solve:SlabKernel,frequencyMHz:number,permitti
   const nodes=2*padding+slabCells+1;
   const omega=2*Math.PI*courant*dx/wavelength;
   const steps=Math.ceil(120*2*Math.PI/omega), recordFrom=Math.ceil(96*2*Math.PI/omega);
-  if(nodes*steps>25_000_000) throw new Error('网格超出此浏览器算例的计算范围。');
+  if(nodes*steps>25_000_000) throw new Error(t("网格超出此浏览器算例的计算范围。"));
   const source=Math.floor(padding/3), probe=slabCells+Math.floor(1.67*padding);
   const mesh={nodes,padding,slabCells,steps,recordFrom,source,omega,courant};
   const air=solve(1,mesh), dielectric=solve(permittivity,mesh);

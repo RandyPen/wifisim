@@ -1,7 +1,8 @@
+import {t} from './i18n';
 import type {EvaluationRow,MetricKey} from './validation';
 
 export const metricNames:Record<MetricKey,string>={
-  baseline:'路径损耗模型',corrected:'校准后路径损耗模型',ray:'对照模型',rayCorrected:'校准后对照模型'
+  baseline:t("路径损耗模型"),corrected:t("校准后路径损耗模型"),ray:t("对照模型"),rayCorrected:t("校准后对照模型")
 };
 export const modelColors:Record<MetricKey,string>={
   baseline:'#6f879b',corrected:'#196bd0',ray:'#a74927',rayCorrected:'#ce5e31'
@@ -30,8 +31,8 @@ export function chart(canvas:HTMLCanvasElement,rows:EvaluationRow[],keys:MetricK
     ctx.textAlign='right';ctx.fillText(String(v),a-6,y(v)+3);
   }
   ctx.setLineDash([4,4]);drawLine(x(scaleMin),y(scaleMin),x(scaleMax),y(scaleMax),'#7892a2');ctx.setLineDash([]);
-  ctx.textAlign='center';ctx.fillText('参考 RSSI / dBm',(a+b)/2,h-9);
-  ctx.save();ctx.translate(12,(c+d)/2);ctx.rotate(-Math.PI/2);ctx.fillText('预测 RSSI / dBm',0,0);ctx.restore();
+  ctx.textAlign='center';ctx.fillText(t("参考 RSSI / dBm"),(a+b)/2,h-9);
+  ctx.save();ctx.translate(12,(c+d)/2);ctx.rotate(-Math.PI/2);ctx.fillText(t("预测 RSSI / dBm"),0,0);ctx.restore();
   for(const key of keys){
     ctx.fillStyle=modelColors[key];
     for(const row of rows){
