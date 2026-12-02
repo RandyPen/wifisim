@@ -1,12 +1,19 @@
 import {contains,elevations,estimate,floorsOf,levelOf,type Band,type Mode,type PathLoss,type Point,type Scene} from './radio';
 import type {AntennaInput} from './ray-export';
+import type {ExtraDeviceId} from './placement';
+
+export type NetworkId='main'|'relay'|ExtraDeviceId;
+type RouterRadio={id:'main'|`router-${number}`,point:Point,access?:{frequencyMHz:number,eirp:number},backhaul:{frequencyMHz:number,eirp:number}};
+type RelayRadio={id:'relay'|`repeater-${number}`,point:Point};
+export type ExtraRadio={kind:'router',radio:RouterRadio}|{kind:'repeater',radio:RelayRadio};
+type Backhaul={relayId:RelayRadio['id'],routerId:RouterRadio['id'],dbm:number};
 
 export type CoverageSettings={
   scene:Scene,main:Point,relay:Point,mode:Mode,band:Band,frequencyMHz:number,
-  eirp:number,backhaulMHz:number,backhaulEirp:number,antenna:AntennaInput,
+  eirp:number,backhaulMHz:number,backhaulEirp:number,antenna:AntennaInput,extras?:ExtraRadio[],
 };
 export type SignalPoint={point:Point,z:number,signal:number};
-export type CoverageGrid={step:number,points:SignalPoint[],upstream:number|null};
+export type CoverageGrid={step:number,points:SignalPoint[],upstream:number|null,backhauls:Backhaul[]};
 export type CoverageReply={id:number,grid:CoverageGrid}|{id:number,error:string};
 export const backhaulMinimum=-75;
 export const modelName='室内路径损耗模型';
@@ -37,33 +44,56 @@ export function coverageModel(settings:CoverageSettings){
     const vertical=Math.atan2(up,Math.hypot(along,side))/toRadians;
     return Math.min(30,12*((horizontal/65)**2+(vertical/65)**2));
   }
-  const upstream=mode==='single'?null:estimate(scene,main,relay,5,backhaulEirp,backhaulMHz/1000)-antennaLoss(relay);
-  const relayAvailable=upstream!==null&&upstream>=backhaulMinimum;
-  const mainSignal=(point:Point,loss?:PathLoss,angleLoss=antennaLoss(point))=>
-    estimate(scene,main,point,band,eirp,frequencyMHz/1000,loss)-angleLoss;
-  const relaySignal=(point:Point,loss?:PathLoss)=>estimate(scene,relay,point,band,relayEirp,frequencyMHz/1000,loss);
-  function signalAt(point:Point){
-    const direct=mainSignal(point);
-    return relayAvailable?Math.max(direct,relaySignal(point)):direct;
+  const routers:RouterRadio[]=[{id:'main',point:main,access:{frequencyMHz,eirp},backhaul:{frequencyMHz:backhaulMHz,eirp:backhaulEirp}}];
+  const relays:RelayRadio[]=mode==='single'?[]:[{id:'relay',point:relay}];
+  for(const device of settings.extras??[]){
+    if(device.kind==='router') routers.push(device.radio);
+    else relays.push(device.radio);
+  }
+  const backhauls=relays.map(node=>{
+    const to={...node.point,antennaHeight:node.point.antennaHeight??1.3};
+    let strongest:Backhaul|undefined;
+    for(const router of routers){
+      // A relay repeats the serving router's selected band, with direct 5 GHz backhaul.
+      if(!router.access) continue;
+      const dbm=estimate(scene,router.point,to,5,router.backhaul.eirp,router.backhaul.frequencyMHz/1000)
+        -(router.id==='main'?antennaLoss(to):0);
+      if(!strongest||dbm>strongest.dbm) strongest={relayId:node.id,routerId:router.id,dbm};
+    }
+    return strongest!; // The main router always supports the selected access band.
+  });
+  const transmitters:{id:NetworkId,point:Point,frequencyMHz:number,eirp:number}[]=[];
+  for(const router of routers) if(router.access) transmitters.push({id:router.id,point:router.point,...router.access});
+  for(const [index,link] of backhauls.entries()){
+    if(link.dbm<backhaulMinimum) continue;
+    const router=routers.find(item=>item.id===link.routerId)!;
+    transmitters.push({...relays[index],frequencyMHz:router.access!.frequencyMHz,eirp:relayEirp});
+  }
+  const lossFor=(id:NetworkId,point:Point)=>id==='main'?antennaLoss(point):0;
+  function strongestAt(point:Point){
+    let transmitter=transmitters[0],signal=-Infinity,angleLoss=0;
+    for(const candidate of transmitters){
+      const loss=lossFor(candidate.id,point);
+      const received=estimate(scene,candidate.point,point,band,candidate.eirp,candidate.frequencyMHz/1000)-loss;
+      if(received>signal){transmitter=candidate;signal=received;angleLoss=loss;}
+    }
+    return {transmitter,signal,angleLoss};
   }
   function explain(point:Point){
-    const directLoss:PathLoss={meters:0,distanceDb:0,wallDb:0,doorDb:0,floorDb:0};
-    const angleLoss=antennaLoss(point);
-    const direct=mainSignal(point,directLoss,angleLoss);
-    if(relayAvailable){
-      const loss={...directLoss};
-      const signal=relaySignal(point,loss);
-      if(signal>direct) return {role:'relay' as const,eirp:relayEirp,signal,angleLoss:0,loss};
-    }
-    return {role:'main' as const,eirp,signal:direct,angleLoss,loss:directLoss};
+    const {transmitter,signal,angleLoss}=strongestAt(point);
+    const loss:PathLoss={meters:0,distanceDb:0,wallDb:0,doorDb:0,floorDb:0};
+    estimate(scene,transmitter.point,point,band,transmitter.eirp,transmitter.frequencyMHz/1000,loss);
+    const id=transmitter.id,role=id==='main'||id.startsWith('router-')?'main':'relay';
+    return {id,role,eirp:transmitter.eirp,signal,angleLoss,loss};
   }
-  return {upstream,signalAt,explain};
+  const upstream=backhauls.find(link=>link.relayId==='relay')?.dbm??null;
+  return {upstream,backhauls,signalAt:(point:Point)=>strongestAt(point).signal,explain};
 }
 
 export function calculateCoverage(settings:CoverageSettings):CoverageGrid{
   const {scene}=settings;
   const step=Math.max(.5,Math.ceil(Math.max(scene.width,scene.depth)/36*4)/4);
-  const {upstream,signalAt}=coverageModel(settings);
+  const {upstream,backhauls,signalAt}=coverageModel(settings);
   const points:SignalPoint[]=[];
   const elevation=elevations(scene);
   for(const [level,floor] of floorsOf(scene).entries()){
@@ -90,5 +120,5 @@ export function calculateCoverage(settings:CoverageSettings):CoverageGrid{
       }
     }
   }
-  return {step,points,upstream};
+  return {step,points,upstream,backhauls};
 }

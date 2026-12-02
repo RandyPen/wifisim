@@ -22,3 +22,16 @@ test('exported layouts preserve placement locks and reject candidates over the l
   const invalid={...plan,candidates:[{x:4.75,y:5,level:1,label:'挑空',ethernet:false}]};
   expect(()=>parsePlacement(invalid,loft.scene)).toThrow();
 });
+
+test('multi-device exports preserve models and independently locked placements',()=>{
+  const loft=examples.loft, settings:Placement={rule:'free',heightLocked:false,ethernetRequired:false};
+  const plan:PlacementPlan={version:1,main:loft.main,relay:loft.relay,candidates:[],bearingLocked:false,azimuth:0,tilt:0,
+    settings:{main:settings,relay:settings},network:{mode:'repeater',band:5,primaryPower:20,devices:[
+      {id:'router-2',point:{x:7,y:2,level:1},profile:'tplink-archer-c7-v5-us',placement:{...settings,rule:'fixed'}},
+      {id:'repeater-2',point:{x:3.5,y:3},placement:settings}
+    ]}};
+  expect(parsePlacement(JSON.parse(JSON.stringify(plan)),loft.scene)).toEqual(plan);
+  const duplicate=structuredClone(plan);
+  duplicate.network!.devices.push(duplicate.network!.devices[0]);
+  expect(()=>parsePlacement(duplicate,loft.scene)).toThrow();
+});

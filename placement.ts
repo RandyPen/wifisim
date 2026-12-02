@@ -1,11 +1,18 @@
 import {contains,floorsOf,levelOf,type Point,type Scene} from './radio';
+import type {Mode} from './radio';
+import {routerProfile} from './router-profile';
+import type {AntennaInput} from './ray-export';
 
 export type PlacementRule='free'|'fixed'|'candidates';
 export type Candidate=Point & {label:string,ethernet:boolean};
 export type Placement={rule:PlacementRule,heightLocked:boolean,ethernetRequired:boolean};
 export type PlacementDevice='main'|'relay';
+export type ExtraDeviceId=`router-${number}`|`repeater-${number}`;
+export type ExtraDevice={id:ExtraDeviceId,point:Point,placement:Placement,profile?:string};
+export const maxExtraDevices=10;
 export type PlacementPlan={version:1,main:Point,relay:Point,settings:Record<PlacementDevice,Placement>,
-  bearingLocked:boolean,azimuth:number,tilt:number,candidates:Candidate[],focus?:Point};
+  bearingLocked:boolean,azimuth:number,tilt:number,candidates:Candidate[],focus?:Point,
+  network?:{mode:Mode,devices:ExtraDevice[],primaryProfile?:string,primaryPower:number,primaryPattern?:AntennaInput['pattern'],band:2.4|5|6}};
 
 export const antennaHeight=(point:Point)=>point.antennaHeight??1.3;
 export const samePosition=(a:Point,b:Point)=>levelOf(a)===levelOf(b)&&Math.hypot(a.x-b.x,a.y-b.y)<.001;
@@ -44,5 +51,20 @@ export function parsePlacement(value:unknown,scene:Scene):PlacementPlan{
       (plan.focus!==undefined&&!validPoint(plan.focus))||!Array.isArray(plan.candidates)||
       plan.candidates.some(candidate=>!validPoint(candidate)||typeof candidate.label!=='string'||!candidate.label.trim()||
         candidate.label.length>24||typeof candidate.ethernet!=='boolean')) throw new Error('摆位方案与户型不匹配，或包含无效的摆位数据。');
+  const network=plan.network;
+  if(network!==undefined){
+    if(!network||!['single','repeater','mesh'].includes(network.mode)||![2.4,5,6].includes(network.band)||
+      !Number.isFinite(network.primaryPower)||network.primaryPower<0||network.primaryPower>30||
+      (network.primaryPattern!==undefined&&!['iso','dipole','tr38901'].includes(network.primaryPattern))||
+      (network.primaryProfile!==undefined&&!routerProfile(network.primaryProfile)?.channels[network.band])||
+      !Array.isArray(network.devices)||network.devices.length>maxExtraDevices) throw new Error('组网设置无效。');
+    const ids=new Set<string>();
+    for(const device of network.devices){
+      if(!device||typeof device.id!=='string'||!/^(router|repeater)-([2-9]|[1-9]\d{1,3})$/.test(device.id)||ids.has(device.id)||
+        !validPoint(device.point)||!fitsNode(scene,device.point)||!validRule(device.placement)||
+        (device.profile!==undefined&&(!device.id.startsWith('router-')||!routerProfile(device.profile)))) throw new Error('附加设备的型号、位置或规则无效。');
+      ids.add(device.id);
+    }
+  }
   return plan as PlacementPlan;
 }

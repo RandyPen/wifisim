@@ -41,14 +41,14 @@
   </section>
   <section class="panel settings" id="wifi-setup" tabindex="-1">
     <h2><span class="step">2</span> WiFi 设备与摆位</h2>
-    <label class="example-picker">路由器<select id="router-profile"></select></label>
+    <label class="example-picker">主路由型号<select id="router-profile"></select></label>
     <div class="field-label">频段</div>
     <div class="segments" id="bands" role="group" aria-label="频段">
       <button type="button" data-band="2.4" aria-pressed="false">2.4 GHz</button><button type="button" data-band="5" aria-pressed="true">5 GHz</button><button type="button" data-band="6" aria-pressed="false">6 GHz</button>
     </div>
-    <div class="field-label">组网方案</div>
+    <div class="field-label">基础组网</div>
     <div id="modes" class="mode-list">
-      <button type="button" data-mode="single" aria-pressed="true"><span class="mode-icon">◉</span><span>单路由器</span><i></i></button>
+      <button type="button" data-mode="single" aria-pressed="true"><span class="mode-icon">◉</span><span>主路由</span><i></i></button>
       <button type="button" data-mode="repeater" aria-pressed="false"><span class="mode-icon">◧</span><span>路由器 + 中继器</span><i></i></button>
       <button type="button" data-mode="mesh" aria-pressed="false"><span class="mode-icon">◇</span><span>双节点无线 Mesh</span><i></i></button>
     </div>
@@ -73,6 +73,11 @@
   <div class="view-controls"><label id="floor-control" hidden>楼层 <select id="floors" aria-label="选择楼层"></select></label><div id="views" class="views" role="group" aria-label="视图"><button type="button" data-view="building" aria-pressed="true">整栋 3D</button><button type="button" data-view="3d" aria-pressed="false">单层 3D</button><button type="button" data-view="2d" aria-pressed="false">平面热图</button></div></div></div>
   <div class="map-status" aria-label="当前仿真设置"><span id="map-band">5 GHz</span><span id="map-mode">单路由器</span><span id="solver-status" aria-live="polite"></span></div>
   <div class="device-placement" role="group" aria-label="设备楼层与摆位">
+    <div class="device-network-actions">
+      <button type="button" class="quiet" id="add-router">添加路由器</button>
+      <button type="button" class="quiet" id="add-repeater">添加中继器</button>
+      <span id="network-device-count"></span>
+    </div>
     <div class="device-placement-card" id="placement-card-main">
       <div class="device-placement-name"><strong>主路由</strong><span id="current-floor-main"></span><button type="button" id="placement-rules-main" class="placement-rule-link" hidden>调整摆位限制</button></div>
       <label id="target-floor-label-main">目标楼层<select id="target-floor-main" aria-label="主路由目标楼层"></select></label>
@@ -82,7 +87,9 @@
       <div class="device-placement-name"><strong id="relay-placement-name">无线节点</strong><span id="current-floor-relay"></span><button type="button" id="placement-rules-relay" class="placement-rule-link" hidden>调整摆位限制</button></div>
       <label id="target-floor-label-relay">目标楼层<select id="target-floor-relay" aria-label="无线节点目标楼层"></select></label>
       <button type="button" class="quiet" id="move-relay" aria-pressed="false">放置无线节点</button>
+      <button type="button" class="quiet" id="remove-default-relay" aria-label="移除基础无线节点">移除</button>
     </div>
+    <div id="extra-device-cards" class="extra-device-cards"></div>
     <div id="move-floor-tools" class="move-floor-tools" hidden>
       <p id="move-floor-status" role="status"></p>
       <button type="button" class="quiet" id="cancel-move">取消摆位</button>
@@ -103,6 +110,7 @@
       <label><input type="checkbox" id="section-toggle" aria-controls="section-panel"> 信号剖面</label>
     </div>
     <p id="volume-status" class="volume-status" hidden></p>
+    <details class="network-backhaul" id="network-backhaul" hidden><summary>各无线节点的 5 GHz 回程</summary><ul id="network-backhaul-links"></ul></details>
     <div class="viewer-readout"><div id="point-readout" aria-live="polite"></div></div>
     <details id="probe-explain" class="probe-explain" hidden>
       <summary>测点信号怎么计算</summary>
@@ -188,7 +196,7 @@
     <p>蓝线为数值振幅，阴影为平板，虚线为解析透射振幅。此实验使用一维无损平板。</p>
     <div class="trace-actions"><a class="quiet" href="https://ieeexplore.ieee.org/abstract/document/1138693" target="_blank" rel="noopener noreferrer">Yee 方法</a><a class="quiet" href="https://www.itu.int/rec/R-REC-P.2040-4-202509-I/en" target="_blank" rel="noopener noreferrer">ITU‑R P.2040</a><a class="quiet" href="/slab-fdtd.ts" download="slab-fdtd.ts">下载 MIT 源码</a></div>
   </details>
-  <details class="model-details"><summary>整屋模型的假设</summary><p>距离衰减取 1 米参考功率和距离指数 3。墙、门和楼板使用典型衰减参数。商业路由以公开传导功率与峰值增益估算辐射功率，使用全向近似。</p><p>无线节点假设为 18 dBm，采用 5 GHz 回程，回程低于 −75 dBm 时仅计主路由覆盖。请用本宅实测 RSSI 检验；模型不计算反射多径、吞吐或漫游。</p></details>
+  <details class="model-details"><summary>整屋模型的假设</summary><p>距离衰减取 1 米参考功率和距离指数 3。墙、门和楼板使用典型衰减参数。商业路由以公开传导功率与峰值增益估算辐射功率，使用全向近似。</p><p>附加路由器按有线接入计算。每台中继器选择支持当前频段且 5 GHz 回程最强的路由器，回程达 −75 dBm 才以 18 dBm 提供覆盖。热图显示各点最强的接入信号。模型不计算中继串联、同频干扰、吞吐或漫游。</p></details>
 </section>
 <section class="panel experiment" aria-labelledby="experiment-title">
   <div class="experiment-head">

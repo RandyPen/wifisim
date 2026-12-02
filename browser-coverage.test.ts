@@ -55,3 +55,23 @@ test('placement comparisons accept a different layout of devices and require the
   settings.scene.walls[0].door!.open=!settings.scene.walls[0].door!.open;
   expect(comparisonContext(settings)).not.toBe(key);
 });
+
+test('multiple repeaters choose their strongest compatible router across floors',()=>{
+  const settings=configuration('duplex');
+  settings.mode='repeater';
+  settings.relay={x:2.6,y:2.3,level:0};
+  settings.backhaulEirp=10;
+  const secondRouter={id:'router-2' as const,point:{x:8.2,y:1.2,level:1},
+    access:{frequencyMHz:5180,eirp:25},backhaul:{frequencyMHz:5180,eirp:25}};
+  const secondRepeater={id:'repeater-2' as const,point:{x:8.3,y:2,level:1}};
+  settings.extras=[{kind:'router',radio:secondRouter},{kind:'repeater',radio:secondRepeater}];
+  const model=coverageModel(settings);
+  expect(model.backhauls.map(link=>[link.relayId,link.routerId])).toEqual([['relay','main'],['repeater-2','router-2']]);
+  expect(model.backhauls.every(link=>link.dbm>=backhaulMinimum)).toBe(true);
+  expect(model.explain(secondRouter.point).id).toBe('router-2');
+  const incompatible=coverageModel({...settings,extras:[{kind:'router',radio:{...secondRouter,access:undefined}},
+    {kind:'repeater',radio:secondRepeater}]});
+  expect(incompatible.backhauls[1].routerId).toBe('main');
+  expect(incompatible.backhauls[1].dbm).toBeLessThan(backhaulMinimum);
+  expect(incompatible.explain(secondRepeater.point).id).toBe('main');
+});
