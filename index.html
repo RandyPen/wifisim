@@ -74,10 +74,12 @@
     <div class="map-controls" id="tools" role="group" aria-label="平面图操作"><button type="button" data-tool="probe" aria-pressed="true">⦿ 测点</button><button type="button" data-tool="main" aria-pressed="false">● 移动路由</button><button type="button" data-tool="relay" aria-pressed="false">◆ 移动节点</button></div>
     <div id="section-controls" class="section-controls">
       <label id="interior-control"><input type="checkbox" id="interior-toggle" checked> 室内模型</label>
-      <label id="volume-control"><input type="checkbox" id="volume-toggle"> 三维信号点云</label>
+      <label id="volume-control"><input type="checkbox" id="volume-toggle" aria-describedby="volume-status"> 三维信号点云</label>
+      <button type="button" class="quiet" id="volume-alternative" hidden></button>
       <label id="weak-filter"><input type="checkbox" id="weak-only"> 只看弱信号</label>
       <label><input type="checkbox" id="section-toggle" aria-controls="section-panel"> 信号剖面</label>
     </div>
+    <p id="volume-status" class="volume-status" hidden></p>
     <div class="viewer-readout"><div id="point-readout" aria-live="polite"></div><button type="button" class="quiet" id="viewer-solve-action" hidden>求解步骤</button></div>
   </div>
   <section class="signal-section" id="section-panel" aria-labelledby="section-title" hidden>

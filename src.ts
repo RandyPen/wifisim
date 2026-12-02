@@ -597,17 +597,29 @@ function render(){
   const stairCount=(scene.upperFloors??[]).reduce((count,floor)=>count+(floor.stairs?.length??0),0);
   canvas.setAttribute('aria-label',whole?'可旋转的整栋 WiFi 覆盖模型'+(stairCount?`，含 ${stairCount} 段楼梯`:''):'本层户型与预测热图');
   el('building-controls').hidden=!whole;el('compass').hidden=whole;
-  el('interior-control').hidden=!whole;el('volume-control').hidden=!whole;
+  el('interior-control').hidden=!whole;
   el('weak-filter').hidden=!whole||!volumeEnabled;
   el<HTMLInputElement>('weak-only').checked=weakOnly;
   el<HTMLInputElement>('interior-toggle').checked=interiorView;
   el('map-legend').hidden=!trace||(whole&&(interiorView||validationOverlay));
   el('residual-legend').hidden=!(whole&&validationOverlay);
-  el<HTMLInputElement>('volume-toggle').checked=volumeEnabled;
+  const volumeToggle=el<HTMLInputElement>('volume-toggle');
+  volumeToggle.checked=whole&&volumeEnabled;
   el<HTMLInputElement>('section-toggle').checked=sectionEnabled;
   updateSection();
   floorHeat=[];
-  el<HTMLInputElement>('volume-toggle').disabled=!trace;
+  const hasVolume=Boolean(trace?.points.some(point=>point.signal!==null));
+  volumeToggle.disabled=!hasVolume;
+  const alternate:GridSolver=gridSolver==='radio-map'?'paths':'radio-map';
+  const alternateAvailable=mode==='single'&&!trace&&Boolean(importedTraces.get(alternate)||options?.some(item=>
+    item.sceneId===id&&(item.solver??'radio-map')===alternate));
+  const alternative=el<HTMLButtonElement>('volume-alternative');
+  alternative.hidden=!alternateAvailable;
+  alternative.dataset.solver=alternate;
+  alternative.textContent=alternate==='radio-map'?'用网格功率看点云':'用相干多径看点云';
+  const volumeStatus=el('volume-status');
+  volumeStatus.textContent=hasVolume||mode!=='single'?'':trace?'结果中没有可显示的信号点。':'当前配置尚无点云结果。';
+  volumeStatus.hidden=!volumeStatus.textContent;
   const sectionToggle=el<HTMLInputElement>('section-toggle');
   sectionToggle.disabled=!trace;sectionToggle.title=trace?'':'当前方案需要先求解覆盖。';
   const solverStatus=el('solver-status');
@@ -651,7 +663,7 @@ function render(){
     return !best||Math.hypot(best.point.x-probe.x,best.point.y-probe.y)>distance?item:best;
   },undefined);
   const readout=trace
-    ? whole?(sectionEnabled?'紫色虚线是当前切线。':volumeEnabled?'三维采样点 · 拖动旋转':'')
+    ? whole?(sectionEnabled?'紫色虚线是当前切线。':volumeEnabled?(weakOnly&&!trace.points.some(point=>point.signal!==null&&point.signal<target)?'没有低于门槛的采样点。取消「只看弱信号」可查看全部。':'三维采样点 · 拖动旋转'):'')
       : room?local?.signal!=null?`${room.name} · 最近采样点 ${db(local.signal)}`:`${room.name}附近无信号结果`:'点房间查看信号'
     : mode==='single'?'导入结果后显示覆盖图。':'接入与回程待联合求解。';
   el('point-readout').textContent=whole&&validationOverlay&&experiment?(experiment.synthetic?'合成数据 · ':'实测留出点 · ')+metricNames[evaluationModel]+'误差 · 拖动旋转':readout;
@@ -1048,9 +1060,20 @@ el<HTMLInputElement>('section-toggle').addEventListener('change',event=>{
   render();
   if(sectionEnabled) el('section-panel').scrollIntoView({block:'nearest'});
 });
+function openVolume(){
+  view='building';volumeEnabled=true;sectionEnabled=false;interiorView=false;validationOverlay=false;
+  markingCandidate=undefined;mapTool='probe';
+}
 el<HTMLInputElement>('volume-toggle').addEventListener('change',event=>{
   volumeEnabled=(event.currentTarget as HTMLInputElement).checked;
-  if(volumeEnabled){sectionEnabled=false;interiorView=false;validationOverlay=false;}
+  if(volumeEnabled) openVolume();
+  render();
+});
+el<HTMLButtonElement>('volume-alternative').addEventListener('click',event=>{
+  const button=event.currentTarget as HTMLButtonElement;
+  if(button.hidden) return;
+  gridSolver=button.dataset.solver as GridSolver;gridSolverPicker.value=gridSolver;
+  openVolume();
   render();
 });
 el<HTMLInputElement>('interior-toggle').addEventListener('change',event=>{
