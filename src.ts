@@ -39,17 +39,20 @@ const bands = el('bands'), modes=el('modes'), views=el('views'), mapTools=el('to
 const config:Record<Mode,string>={single:'单路由器',repeater:'路由器 + 中继器',mesh:'双节点无线 Mesh'};
 const modeList=Object.keys(config) as Mode[];
 const examplePicker=el<HTMLSelectElement>('examples'), floorPicker=el<HTMLSelectElement>('floors');
+const moveFloorPicker=el<HTMLSelectElement>('move-floor');
 const initial=examples.apartment;
 let scene=structuredClone(initial.scene);
 let example='apartment', floorLevel=0;
 let origin=initial.name;
 let band:Band=5, mode:Mode='single', view='building', mapTool='probe', power=20, target=-67;
+let moveFeedback='';
 let main=initial.main, relay=initial.relay, probe=initial.probe;
 const blankPlacement=():Record<PlacementDevice,Placement>=>({main:{rule:'free',heightLocked:false,ethernetRequired:false},relay:{rule:'free',heightLocked:false,ethernetRequired:false}});
 let placement=blankPlacement(), placementDevice:PlacementDevice='main', bearingLocked=false;
 let candidates:Candidate[]=[], markingCandidate:Pick<Candidate,'label'|'ethernet'>|undefined, focus:Point|undefined;
 const placed=(role:PlacementDevice)=>role==='main'?main:relay;
 const placementLabel=(role:PlacementDevice)=>role==='main'?'主路由':'无线节点';
+const moveLabel=(role:PlacementDevice)=>role==='relay'&&mode==='repeater'?'中继器':placementLabel(role);
 let antenna={...defaultAntenna};
 let device:string|undefined=archerC7.id;
 let project:(p:Point,z?:number)=>Point;
@@ -81,7 +84,9 @@ const currentPackage=()=>rayTracePackage(scene,main,band,power,antenna,device);
 const inside=(p:Point)=>floorsOf(scene)[levelOf(p)]?.rooms.some(r=>contains(r,p));
 const center=(r:Scene['rooms'][number],level=0):Point=>({x:r.x+r.w/2,y:r.y+r.h/2,level});
 function syncFloors(){
-  floorPicker.replaceChildren(...floorsOf(scene).map((_,i)=>new Option(floorName(scene,i),String(i))));
+  for(const picker of [floorPicker,moveFloorPicker]){
+    picker.replaceChildren(...floorsOf(scene).map((_,i)=>new Option(floorName(scene,i),String(i))));
+  }
   el('floor-control').hidden=floorPicker.options.length===1;
   examplePicker.value=example;
 }
@@ -140,7 +145,7 @@ function paintCandidates(elevation?:number[],onlyLevel?:number){
     map.fillText(candidate.ethernet?'网':'电',p.x,p.y);
   }
 }
-const nodeLabel=(role:PlacementDevice)=>placementLabel(role)+(placement[role].rule==='fixed'?' · 已锁定':'');
+const nodeLabel=(role:PlacementDevice)=>moveLabel(role)+(placement[role].rule==='fixed'?' · 已锁定':'');
 function paintMainRouter(z:number,camera:[number,number,number]){
   if(!device) return;
   paintRouter(device,map,(point,height)=>project({x:main.x+point.x,y:main.y+point.y},z-.09+height),
@@ -636,6 +641,17 @@ function render(){
   el('source').lastChild!.textContent=' '+origin;
   const floor=floorsOf(scene)[floorLevel], floorCount=floorPicker.options.length;
   floorPicker.value=String(floorLevel);
+  moveFloorPicker.value=String(floorLevel);
+  el('move-relay').textContent=mode==='repeater'?'◆ 移动中继器':'◆ 移动节点';
+  const moving=mapTool==='main'||mapTool==='relay';
+  el('move-floor-tools').hidden=!moving;
+  el('move-floor-label').hidden=floorCount===1;
+  if(mapTool==='main'||mapTool==='relay'){
+    const status=el('move-floor-status');
+    const action=placement[mapTool].rule==='candidates'?'候选点':'平面图';
+    const instruction=moveFeedback||`点击${floorName(scene,floorLevel)}${action}放置${moveLabel(mapTool)}。`;
+    if(status.textContent!==instruction) status.textContent=instruction;
+  }
   el('scene-meta').textContent=floorCount===1
     ? `${numberText(scene.width)} × ${numberText(scene.depth)} m · ${floor.rooms.length} 个区域`
     : `共 ${floorCount} 层 · 本层高 ${numberText(floor.height)} m · 主路由在${floorName(scene,levelOf(main))}`;
@@ -953,9 +969,14 @@ examplePicker.addEventListener('change',()=>{
 });
 floorPicker.addEventListener('change',()=>{
   floorLevel=Number(floorPicker.value);
+  moveFeedback='';
   if(view==='building') view='3d';
   probe=center(floorsOf(scene)[floorLevel].rooms[0],floorLevel);
   render();
+});
+moveFloorPicker.addEventListener('change',()=>{
+  view='2d';floorPicker.value=moveFloorPicker.value;
+  floorPicker.dispatchEvent(new Event('change'));
 });
 function grouped(root:HTMLElement,key:string,fn:(value:string)=>void){
   root.addEventListener('click',event=>{
@@ -978,13 +999,22 @@ function renderSolverCommand(){
   el('solver-command').textContent=`python run_sionna.py wifisim-sionna.json --grid-solver ${runSolverPicker.value} --json wifisim-rt-result.json`;
 }
 runSolverPicker.addEventListener('change',renderSolverCommand);
-grouped(modes,'mode',v=>mode=v as Mode);
-grouped(views,'view',v=>view=v);
+grouped(modes,'mode',v=>{
+  mode=v as Mode;
+  if(mode==='single'&&mapTool==='relay') mapTool='probe';
+});
+grouped(views,'view',v=>{
+  view=v;
+  if(view==='building'&&(mapTool==='main'||mapTool==='relay')) mapTool='probe';
+});
 grouped(mapTools,'tool',v=>{
+  const startFromBuilding=view==='building';
+  moveFeedback='';
   markingCandidate=undefined;el('placement-status').textContent='';mapTool=v;
   if(v!=='probe'||view==='building') view='2d';
   if(v==='main'||v==='relay'){
     placementDevice=v;
+    if(startFromBuilding) floorLevel=levelOf(placed(v));
     if(placement[v].rule==='candidates') el<HTMLDetailsElement>('placement').open=true;
     if(v==='relay'&&placement.relay.rule==='free'&&mode==='single') mode='mesh';
   }
@@ -1132,7 +1162,7 @@ canvas.addEventListener('click',event=>{
     markingCandidate=undefined;el<HTMLFormElement>('candidate-form').reset();
   }else if(mapTool==='main'||mapTool==='relay'){
     const error=moveNode(mapTool,p);
-    el('placement-status').textContent=error||`已移动${placementLabel(mapTool)}。`;
+    moveFeedback=error||`已将${moveLabel(mapTool)}放在${floorName(scene,floorLevel)}。`;
   }else if(inside(p)){
     probe=p;
     if(sectionEnabled) cutLocation=probe;

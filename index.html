@@ -70,7 +70,7 @@
     <div class="map-compass" id="compass" aria-hidden="true"><span>N</span>↑</div>
   </div>
   <div class="viewer-footer">
-    <div class="map-controls" id="tools" role="group" aria-label="平面图操作"><button type="button" data-tool="probe" aria-pressed="true">⦿ 测点</button><button type="button" data-tool="main" aria-pressed="false">● 移动路由</button><button type="button" data-tool="relay" aria-pressed="false">◆ 移动节点</button></div>
+    <div class="map-controls" id="tools" role="group" aria-label="平面图操作"><button type="button" data-tool="probe" aria-pressed="true">⦿ 测点</button><button type="button" data-tool="main" aria-pressed="false">● 移动路由</button><button type="button" id="move-relay" data-tool="relay" aria-pressed="false">◆ 移动节点</button></div>
     <div id="section-controls" class="section-controls">
       <label id="interior-control"><input type="checkbox" id="interior-toggle" checked> 室内模型</label>
       <label id="volume-control"><input type="checkbox" id="volume-toggle" aria-describedby="volume-status"> 三维信号点云</label>
@@ -78,6 +78,10 @@
       <label><input type="checkbox" id="section-toggle" aria-controls="section-panel"> 信号剖面</label>
     </div>
     <label id="viewer-solver" class="viewer-solver">显示算法 <select id="grid-solver"><option value="radio-map">网格功率（默认）</option><option value="paths">相干多径</option></select></label>
+    <div id="move-floor-tools" class="move-floor-tools" hidden>
+      <label id="move-floor-label" class="viewer-solver">目标楼层 <select id="move-floor"></select></label>
+      <p id="move-floor-status" role="status"></p>
+    </div>
     <p id="volume-status" class="volume-status" hidden></p>
     <div class="viewer-readout"><div id="point-readout" aria-live="polite"></div><button type="button" class="quiet" id="viewer-solve-action" hidden>求解步骤</button></div>
   </div>
