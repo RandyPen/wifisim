@@ -78,7 +78,6 @@ const selectedRouter=()=>device?routerProfile(device):undefined;
 const selectedChannel=()=>selectedRouter()?.channels[band];
 const usedPower=()=>selectedChannel()?.powerDbm??power;
 const currentPackage=()=>rayTracePackage(scene,main,band,power,antenna,device);
-const activeTrace=()=>mode==='single'?traceResult:undefined;
 const inside=(p:Point)=>floorsOf(scene)[levelOf(p)]?.rooms.some(r=>contains(r,p));
 const center=(r:Scene['rooms'][number],level=0):Point=>({x:r.x+r.w/2,y:r.y+r.h/2,level});
 function syncFloors(){
@@ -149,7 +148,7 @@ function paintMainRouter(z:number,camera:[number,number,number]){
 }
 function floorCells(level:number){
   if(floorHeat[level]) return floorHeat[level];
-  const trace=activeTrace();
+  const trace=traceResult;
   if(!trace) return [];
   const size=trace.step;
   return floorHeat[level]=traceFloor(trace,scene,level).map(({point,signal})=>({
@@ -157,7 +156,7 @@ function floorCells(level:number){
   }));
 }
 function volumePoints(){
-  const points=activeTrace()?.points.filter((item):item is TracePoint&{signal:number}=>item.signal!==null&&(!weakOnly||item.signal<target))??[];
+  const points=traceResult?.points.filter((item):item is TracePoint&{signal:number}=>item.signal!==null&&(!weakOnly||item.signal<target))??[];
   const stride=Math.max(1,Math.ceil(points.length/6500));
   return points.filter((_,index)=>index%stride===0);
 }
@@ -185,13 +184,13 @@ function cutEndpoints(cut:SignalSection):[Point,Point]{
   return cut.axis==='x'?[{x:cut.position,y:0},{x:cut.position,y:scene.depth}]:[{x:0,y:cut.position},{x:scene.width,y:cut.position}];
 }
 function drawSectionCharts(){
-  const trace=activeTrace();
+  const trace=traceResult;
   if(!sectionCut||!trace) return;
   sectionUnproject=drawSectionPlan(sectionPlan,scene,floorLevel,sectionCut,probe);
   drawSignalSection(sectionProfile,scene,sectionCut,trace.step,heat);
 }
 function updateSection(){
-  const trace=activeTrace();
+  const trace=traceResult;
   sectionCut=sectionEnabled&&trace?signalSection(trace.points,cutAxis,(cutLocation??probe)[cutAxis]):undefined;
   el('section-panel').hidden=!sectionCut;
   if(!sectionCut) return;
@@ -584,8 +583,7 @@ function render(){
     if(option.disabled) option.textContent+=' · 无结果';
   }
   gridSolverPicker.value=gridSolver;
-  gridSolverPicker.disabled=mode!=='single';
-  el('viewer-solver').hidden=mode!=='single'||!hasResult(gridSolver);
+  el('viewer-solver').hidden=!hasResult(gridSolver);
   const bundled=bundledFor(gridSolver);
   if(traceResult&&traceResult.sceneId!==id){
     traceResult=undefined;
@@ -599,7 +597,7 @@ function render(){
   el('rt-status').textContent=traceResult
     ? `${solverNames[gridSolver]} · ${traceResult.source} · ${traceResult.step} m 网格${traceResult.bandwidthMHz?` · ${traceResult.bandwidthMHz} MHz 带宽`:''}`
     : '运行命令后导入结果。';
-  const trace=activeTrace();
+  const trace=traceResult;
   if(!trace&&(volumeEnabled||sectionEnabled)){volumeEnabled=false;sectionEnabled=false;interiorView=true;}
   const whole=view==='building';
   if(experiment&&experiment.sceneId!==id){
@@ -625,7 +623,7 @@ function render(){
   const hasVolume=Boolean(trace?.points.some(point=>point.signal!==null));
   volumeToggle.disabled=!hasVolume;
   const volumeStatus=el('volume-status');
-  volumeStatus.textContent=trace&&!hasVolume?'结果中没有可显示的信号点。':'';
+  volumeStatus.textContent=trace&&!hasVolume?'结果中没有可显示的信号点。':trace&&mode!=='single'?'点云、剖面与热图显示主路由信号。无线节点标记用于摆位。':'';
   volumeStatus.hidden=!volumeStatus.textContent;
   const sectionToggle=el<HTMLInputElement>('section-toggle');
   sectionToggle.disabled=!trace;sectionToggle.title=trace?'':'当前方案需要先求解覆盖。';
@@ -633,7 +631,8 @@ function render(){
   const solverText=trace?`${solverNames[trace.solver]} · ${trace.source}`:'';
   if(solverStatus.textContent!==solverText) solverStatus.textContent=solverText;
   solverStatus.hidden=!trace;
-  el('viewer-solve-action').hidden=Boolean(trace)||mode!=='single';
+  el('viewer-solve-action').hidden=Boolean(trace);
+  el('coverage-scope').hidden=!trace||mode==='single';
   el('source').lastChild!.textContent=' '+origin;
   const floor=floorsOf(scene)[floorLevel], floorCount=floorPicker.options.length;
   floorPicker.value=String(floorLevel);
@@ -676,7 +675,7 @@ function render(){
   el('point-readout').textContent=whole&&validationOverlay&&experiment?(experiment.synthetic?'合成数据 · ':'实测留出点 · ')+metricNames[evaluationModel]+'误差 · 拖动旋转':readout;
   traceSummary=trace?summarizeTrace(trace,scene,target):[];
   const totals=traceSummary.reduce((sum,row)=>({good:sum.good+row.good,total:sum.total+row.total,missing:sum.missing+row.missing}),{good:0,total:0,missing:0});
-  const configText=[hardware?.name??'自定义天线',`${band} GHz`,config[mode],`门槛 ${target} dBm`].join(' · ');
+  const configText=[hardware?.name??'自定义天线',`${band} GHz`,mode==='single'?config.single:'主路由覆盖',`门槛 ${target} dBm`].join(' · ');
   el('coverage-config').textContent=configText;
   const result=document.createElement('article');result.className='result-item current coverage-total';
   const mainMetric=document.createElement('strong'),detail=document.createElement('p');
@@ -684,8 +683,8 @@ function render(){
     mainMetric.textContent=`${totals.good}/${totals.total} 个预测采样点达标`;
     detail.textContent=`低于门槛 ${totals.total-totals.good-totals.missing} 点 · 无结果 ${totals.missing} 点`;
   }else{
-    mainMetric.textContent=trace?'请用新版结果统计覆盖':mode==='single'?'导入覆盖结果':'此方案仅显示设备摆位';
-    detail.textContent=trace?'主图仍可查看已有样点。':mode==='single'?'打开「求解步骤」获取导入方式。':'当前版本支持单路由的覆盖仿真。';
+    mainMetric.textContent=trace?'请用新版结果统计覆盖':'导入主路由覆盖结果';
+    detail.textContent=trace?'主图仍可查看已有样点。':'打开「求解步骤」获取导入方式。';
   }
   result.append(mainMetric);if(detail.textContent) result.append(detail);
   el('result-grid').replaceChildren(result);
@@ -1209,7 +1208,7 @@ el<HTMLInputElement>('rt-import').addEventListener('change',async event=>{
     if(file.size>18*1024*1024) throw new Error('请使用较粗的采样间距重新生成，结果须小于 18 MB。');
     const imported=parseTrace(JSON.parse(await file.text()),scene,currentPackage().sceneId,'导入结果');
     gridSolver=imported.solver;gridSolverPicker.value=gridSolver;importedTraces.set(gridSolver,imported);
-    mode='single';view='building';interiorView=false;sectionEnabled=false;volumeEnabled=true;weakOnly=false;
+    view='building';interiorView=false;sectionEnabled=false;volumeEnabled=true;weakOnly=false;
     render();
     el('viewport').scrollIntoView({block:'center'});
   }catch(error){el('rt-status').textContent=error instanceof Error?error.message:'无法导入射线追踪结果。';}
@@ -1495,8 +1494,8 @@ el('advice-form').addEventListener('submit',async event=>{
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+adviceKey.value.trim()},
       body:JSON.stringify({
         description:el<HTMLTextAreaElement>('needs').value,region:el<HTMLSelectElement>('advice-region').value,
-        radio:{band,target,source:activeTrace()?.source,
-          floors:activeTrace()?.complete?traceSummary.map((item,level)=>({name:floorName(scene,level),...item})):[]},
+        radio:{band,target,source:traceResult?.source,
+          floors:traceResult?.complete?traceSummary.map((item,level)=>({name:floorName(scene,level),...item})):[]},
         mainFloor:floorName(scene,levelOf(main)),nodeFloor:floorName(scene,levelOf(relay))
       })
     });
