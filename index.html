@@ -63,6 +63,7 @@
     <details><summary>功率与天线</summary><div class="advanced">
       <label>发射功率 <input id="power" type="number" min="0" max="30" value="20" aria-label="发射功率"> dBm</label>
       <label>目标信号 <input id="target" type="number" min="-90" max="-40" value="-67" aria-label="目标信号"> dBm</label>
+      <label>估计噪声（20 MHz） <input id="noise-floor" type="number" min="-110" max="-75" value="-95" aria-label="估计噪声（20 MHz）"> dBm</label>
       <label id="generic-pattern">天线参考模型 <select id="antenna"><option value="iso">各向同性</option><option value="dipole">偶极子</option><option value="tr38901">定向天线</option></select></label>
       <label>方位 <input id="antenna-azimuth" type="number" min="-180" max="180" value="0"> °</label>
       <label>俯仰 <input id="antenna-tilt" type="number" min="-90" max="90" value="0"> °</label>
@@ -74,7 +75,9 @@
   <div class="viewer-toolbar"><div class="viewer-heading"><h2>覆盖工作台</h2><span id="scene-meta"></span></div>
   <a class="quiet settings-jump" href="#planning-controls">户型与 WiFi 设置</a>
   <div class="view-controls"><label id="floor-control" hidden>楼层 <select id="floors" aria-label="选择楼层"></select></label><div id="views" class="views" role="group" aria-label="视图"><button type="button" data-view="building" aria-pressed="true">整栋 3D</button><button type="button" data-view="3d" aria-pressed="false">单层 3D</button><button type="button" data-view="2d" aria-pressed="false">平面热图</button></div></div></div>
-  <div class="map-status" aria-label="当前仿真设置"><span id="map-band">5 GHz</span><span id="map-mode">单路由器</span><span id="solver-status" aria-live="polite"></span></div>
+  <div class="map-status" aria-label="当前仿真设置"><span id="map-band">5 GHz</span><span id="map-mode">单路由器</span><span id="solver-status" aria-live="polite"></span>
+    <label class="map-metric">显示指标 <select id="map-metric"><option value="signal">信号强度</option><option value="rate">端到端速率（估算）</option></select></label>
+  </div>
   <details class="network-panel" id="network-panel" open>
     <summary><strong>网络设备</strong><span id="network-device-count"></span></summary>
   <div class="device-placement" role="group" aria-label="设备楼层与摆位">
@@ -101,7 +104,7 @@
   </div>
   </details>
   <div class="viewport" id="viewport"><canvas id="map" aria-label="户型与预测热图"></canvas>
-    <div class="map-legend" id="map-legend"><span>信号强度</span><div class="gradient"></div><div class="legend-scale"><span>≤−90</span><span>≥−25 dBm</span></div></div>
+    <div class="map-legend" id="map-legend"><span id="map-legend-title">信号强度</span><div class="gradient"></div><div class="legend-scale"><span id="map-legend-low">≤−90</span><span id="map-legend-high">≥−25 dBm</span></div></div>
     <div id="building-controls" class="building-controls"><button type="button" id="rotate-left" aria-label="向左旋转模型">↶</button><button type="button" id="rotate-right" aria-label="向右旋转模型">↷</button></div>
     <div id="residual-legend" class="map-legend residual-legend" hidden><span>预测减参考</span><div><i></i> 低估　<i></i> 高估</div><span>点越大，偏差越大</span></div>
     <div class="map-compass" id="compass" aria-hidden="true"><span>N</span>↑</div>
@@ -111,7 +114,7 @@
     <div id="section-controls" class="section-controls">
       <label id="interior-control"><input type="checkbox" id="interior-toggle" checked> 室内模型</label>
       <label id="volume-control"><input type="checkbox" id="volume-toggle" aria-describedby="volume-status"> 三维信号点云</label>
-      <label id="weak-filter"><input type="checkbox" id="weak-only"> 只看弱信号</label>
+      <label id="weak-filter"><input type="checkbox" id="weak-only"> <span id="weak-filter-label">只看弱信号</span></label>
       <label><input type="checkbox" id="section-toggle" aria-controls="section-panel"> 信号剖面</label>
     </div>
     <p id="volume-status" class="volume-status" hidden></p>
@@ -131,12 +134,12 @@
     </div>
     <div class="section-charts">
       <figure><figcaption id="section-plan-caption">点平面图选择切线</figcaption><canvas id="section-plan" aria-labelledby="section-plan-caption"></canvas></figure>
-      <figure><figcaption>各高度的接收功率</figcaption><canvas id="section-profile" aria-label="建筑正面剖面和信号采样带"></canvas></figure>
+      <figure><figcaption id="section-metric-label">各高度的接收功率</figcaption><canvas id="section-profile" aria-label="建筑正面剖面和信号采样带"></canvas></figure>
     </div>
     <div class="section-adjust">
       <label for="section-depth">采样线</label><input type="range" id="section-depth" min="0" max="0" step="1"><output id="section-position" for="section-depth" aria-live="polite"></output>
     </div>
-    <div class="section-meta"><span id="section-heights"></span><span class="section-key">≤−90 <i class="gradient" aria-hidden="true"></i> ≥−25 dBm</span><span>斜纹 · 无结果</span></div>
+    <div class="section-meta"><span id="section-heights"></span><span class="section-key"><span id="section-legend-low">≤−90</span><i class="gradient" aria-hidden="true"></i><span id="section-legend-high">≥−25 dBm</span></span><span>斜纹 · 无结果</span></div>
   </section>
   <details id="placement" class="placement">
     <summary>摆位与插座</summary>
@@ -201,7 +204,7 @@
     <p>蓝线为数值振幅，阴影为平板，虚线为解析透射振幅。此实验使用一维无损平板。</p>
     <div class="trace-actions"><a class="quiet" href="https://ieeexplore.ieee.org/abstract/document/1138693" target="_blank" rel="noopener noreferrer">Yee 方法</a><a class="quiet" href="https://www.itu.int/rec/R-REC-P.2040-4-202509-I/en" target="_blank" rel="noopener noreferrer">ITU‑R P.2040</a><a class="quiet" href="/slab-fdtd-wasm.rs" download="slab-fdtd-wasm.rs">下载 MIT 源码</a></div>
   </details>
-  <details class="model-details"><summary>整屋模型的假设</summary><p>距离衰减取 1 米参考功率和距离指数 3。墙、门和楼板使用典型衰减参数。商业路由以公开传导功率与峰值增益估算辐射功率，使用全向近似。</p><p>附加路由器按有线接入计算。每台中继器选择支持当前频段且 5 GHz 回程最强的路由器，回程达 −75 dBm 才以 18 dBm 提供覆盖。热图显示各点最强的接入信号。模型不计算中继串联、同频干扰、吞吐或漫游。</p></details>
+  <details class="model-details"><summary>整屋模型的假设</summary><p>距离衰减取 1 米参考功率和距离指数 3。墙、门和楼板使用典型衰减参数。商业路由以公开传导功率与峰值增益估算辐射功率，使用全向近似。</p><p>附加路由器假设有线接入。无线回程固定为 5 GHz，按往返较弱一侧的信噪比估算。中继和终端分别假设 18 和 15 dBm。同频两段链路分时传输；异频假设独立无线电，速率取较慢一段。</p><p>速率图使用 20 MHz、单空间流和单一活跃终端的规划模型。它用香农公式加 6 dB 实现损失，65 Mbps 物理层上限和 65% 协议效率，5–11 dB 信噪比之间逐步恢复可用性。估算未计入设备限速、多用户争用或互联网带宽。</p></details>
 </section>
 <section class="panel experiment" aria-labelledby="experiment-title">
   <div class="experiment-head">

@@ -6,10 +6,11 @@ import {examples} from './examples';
 import {buildingCamera} from './camera';
 import {edgesOf,stairTread} from './structure';
 import type {AntennaInput} from './ray-export';
-import {backhaulMinimum,comparisonContext,coverageModel,modelName,type CoverageGrid,type CoverageReply,type CoverageSettings,type ExtraRadio,type NetworkId} from './browser-coverage';
+import {comparisonContext,coverageModel,modelName,type CoverageGrid,type CoverageReply,type CoverageSettings,type ExtraRadio,type NetworkId,type SignalPoint} from './browser-coverage';
+import {defaultNoiseFloor,maxRateMbps,recommendedSnr} from './link-quality';
 import {archerC7,routerProfile,routerProfiles} from './router-profile';
 import {paintRouter} from './router-model';
-import {traceFloor,summarizeTrace,type TracePoint} from './trace-display';
+import {traceFloor,summarizeTrace} from './trace-display';
 import {openWaveLab,refreshWaveLanguage,useWaveFrequency} from './wave-lab';
 import {drawSectionPlan,drawSignalSection,signalSection,type CutAxis,type SignalSection} from './signal-section';
 import {antennaHeight,compatibleCandidate,fitsNode,maxExtraDevices,onFloor,parsePlacement,placementTarget,samePosition,type Candidate,type ExtraDevice,type ExtraDeviceId,type Placement,type PlacementDevice,type PlacementPlan,type PlacementRule} from './placement';
@@ -38,6 +39,8 @@ let scene=structuredClone(initial.scene);
 let example='apartment', floorLevel=0;
 let origin=initial.name;
 let band:Band=5, mode:Mode='single', view='building', mapTool:NetworkId|'probe'='probe', power=20, target=-67;
+let noiseFloorDbm=defaultNoiseFloor,mapMetric:'signal'|'rate'='signal';
+const rateTargetMbps=10;
 let moveFeedback='';
 let main=initial.main, relay=initial.relay, probe=initial.probe;
 const targetLevel:Record<NetworkId,number>={main:0,relay:0};
@@ -96,14 +99,15 @@ function coverageSettings():CoverageSettings{
     if(isRouterId(id)){
       const other=profile?routerProfile(profile):undefined;
       const access=other?.channels[band],upstream=other?.channels[5];
-      extraRadios.push({kind:'router',radio:{id,point,access:access?{frequencyMHz:access.frequencyMHz,eirp:access.powerDbm+access.peakGainDbi}:
+      extraRadios.push({kind:'router',radio:{id,point,access:access?{frequencyMHz:access.frequencyMHz,eirp:access.powerDbm+access.peakGainDbi,receiveGain:access.peakGainDbi}:
         other?undefined:{frequencyMHz:frequencyDefaults[band],eirp:20},
-        backhaul:upstream?{frequencyMHz:upstream.frequencyMHz,eirp:upstream.powerDbm+upstream.peakGainDbi}:{frequencyMHz:frequencyDefaults[5],eirp:20}}});
+        backhaul:upstream?{frequencyMHz:upstream.frequencyMHz,eirp:upstream.powerDbm+upstream.peakGainDbi,receiveGain:upstream.peakGainDbi}:{frequencyMHz:frequencyDefaults[5],eirp:20}}});
     }else extraRadios.push({kind:'repeater',radio:{id,point}});
   }
   return {scene,main,relay,mode,band,frequencyMHz:channel?.frequencyMHz??frequencyDefaults[band],
     eirp:channel?channel.powerDbm+channel.peakGainDbi:power,
     backhaulMHz:backhaul?.frequencyMHz??frequencyDefaults[5],backhaulEirp:backhaul?backhaul.powerDbm+backhaul.peakGainDbi:power,
+    receiveGain:channel?.peakGainDbi,backhaulReceiveGain:backhaul?.peakGainDbi,noiseFloorDbm,
     antenna:hardware?{...antenna,pattern:'iso'}:antenna,extras:extraRadios};
 }
 function requestCoverage(settings:CoverageSettings,key:string){
@@ -178,7 +182,10 @@ const palette=Array.from({length:101},(_,i)=>{
   const index=Math.min(4,Math.floor(i/20)), t=(i-index*20)/20;
   return 'rgb('+stops[index].map((c,j)=>Math.round(c+(stops[index+1][j]-c)*t)).join(',')+')';
 });
-const heat=(signal:number)=>palette[Math.min(100,Math.max(0,Math.round((signal+90)*100/65)))];
+const colorAt=(ratio:number)=>palette[Math.min(100,Math.max(0,Math.round(ratio*100)))];
+const heat=(value:number)=>colorAt(mapMetric==='rate'?value/maxRateMbps:(value+90)/65);
+const displayValue=(point:SignalPoint)=>mapMetric==='rate'?point.rateMbps:point.signal;
+const displayTarget=()=>mapMetric==='rate'?rateTargetMbps:target;
 const roomRect=(x:number,y:number,w:number,h:number,z=0)=>[project({x,y},z),project({x:x+w,y},z),project({x:x+w,y:y+h},z),project({x,y:y+h},z)];
 function wall(a:Point,b:Point,height:number,fill:string){
   polygon([project(a),project(b),project(b,height),project(a,height)],fill,'#bed9e185');
@@ -221,12 +228,12 @@ function floorCells(level:number){
   const trace=traceResult;
   if(!trace) return [];
   const size=trace.step;
-  return floorHeat[level]=traceFloor(trace,scene,level).map(({point,signal})=>({
-    x:point.x-size/2,y:point.y-size/2,w:size,h:size,color:signal===null?'#526071':heat(signal)
+  return floorHeat[level]=traceFloor(trace,scene,level).map(sample=>({
+    x:sample.point.x-size/2,y:sample.point.y-size/2,w:size,h:size,color:heat(displayValue(sample))
   }));
 }
 function volumePoints(){
-  const points=traceResult?.points.filter((item):item is TracePoint&{signal:number}=>item.signal!==null&&(!weakOnly||item.signal<target))??[];
+  const points=traceResult?.points.filter(point=>!weakOnly||displayValue(point)<displayTarget())??[];
   const stride=Math.max(1,Math.ceil(points.length/6500));
   return points.filter((_,index)=>index%stride===0);
 }
@@ -261,7 +268,8 @@ function drawSectionCharts(){
 }
 function updateSection(){
   const trace=traceResult;
-  sectionCut=sectionEnabled&&trace?signalSection(trace.points,cutAxis,(cutLocation??probe)[cutAxis]):undefined;
+  const points=sectionEnabled&&trace?(mapMetric==='rate'?trace.points.map(point=>({...point,signal:point.rateMbps})):trace.points):undefined;
+  sectionCut=points?signalSection(points,cutAxis,(cutLocation??probe)[cutAxis]):undefined;
   el('section-panel').hidden=!sectionCut;
   if(!sectionCut) return;
   const cut=sectionCut;
@@ -431,14 +439,15 @@ function paintBuilding(w:number,h:number){
   if(volumeEnabled){
     const sin=Math.sin(yaw),cos=Math.cos(yaw);
     const dots=volumePoints().map(item=>({
-      p:project(item.point,item.z),signal:item.signal,
+      p:project(item.point,item.z),value:displayValue(item),
       depth:sin*item.point.x+cos*item.point.y+.42*item.z
     }));
     dots.sort((a,b)=>a.depth-b.depth);
-    for(const {p,signal} of dots){
-      map.globalAlpha=signal<target?.78:.52;
-      map.fillStyle=heat(signal);
-      map.beginPath();map.arc(p.x,p.y,signal<target?2.35:1.6,0,2*Math.PI);map.fill();
+    for(const {p,value} of dots){
+      const weak=value<displayTarget();
+      map.globalAlpha=weak?.78:.52;
+      map.fillStyle=heat(value);
+      map.beginPath();map.arc(p.x,p.y,weak?2.35:1.6,0,2*Math.PI);map.fill();
     }
     map.globalAlpha=1;
   }
@@ -588,7 +597,8 @@ function drawNetworkLinks(floor?:number,elevation?:number[],iso=false){
     const router=placed(link.routerId),node=placed(link.relayId);
     if(floor!==undefined&&(levelOf(router)!==floor||levelOf(node)!==floor)) continue;
     const height=(point:Point)=>elevation?elevation[levelOf(point)]+antennaHeight(point):iso?antennaHeight(point):0;
-    line(project(router,height(router)),project(node,height(node)),link.dbm>=backhaulMinimum?'#ecbe77':'#8d9bad',1.5);
+    const color=link.snrDb>=recommendedSnr?'#6bc7a4':link.rateMbps>0?'#ecbe77':'#8d9bad';
+    line(project(router,height(router)),project(node,height(node)),color,1.5);
   }
   map.setLineDash([]);
 }
@@ -743,19 +753,28 @@ function renderProbe(settings:CoverageSettings,visible:boolean){
   details.hidden=!canMeasure;
   if(!canMeasure) return '';
   const room=floorsOf(scene)[floorLevel].rooms.find(item=>contains(item,probe))!;
-  const {id,eirp,signal,angleLoss,loss}=coverageModel(settings).explain(probe);
+  const {id,eirp,signal,angleLoss,loss,bestRoute}=coverageModel(settings).explain(probe);
   const terms=[
-    [t("服务设备"),moveLabel(id)],
+    [t("最强信号设备"),moveLabel(id)],
     [t("等效发射功率"),`${eirp.toFixed(1)} dBm`],
     [t("距离损耗 · {0} m", loss.meters.toFixed(1)),`${loss.distanceDb.toFixed(1)} dB`],
     [t("墙体损耗"),`${loss.wallDb} dB`],[t("门扇损耗"),`${loss.doorDb} dB`],[t("楼板损耗"),`${loss.floorDb} dB`],
   ];
   if(angleLoss>0) terms.push([t("方向损耗"),`${angleLoss.toFixed(1)} dB`]);
+  const route=bestRoute.rateMbps>0?moveLabel(bestRoute.id):t("无可用路径");
+  terms.push([t("估算速率最佳路径"),route],[t("端到端速率（估算）"),`${bestRoute.rateMbps.toFixed(1)} Mbps`]);
+  if(bestRoute.backhaul&&bestRoute.rateMbps>0){
+    const link=bestRoute.backhaul;
+    terms.push([t("两段链路模式"),link.sharedAirtime?t("同频分时"):t("异频独立")],
+      [t("接入段 / 回程段"),`${bestRoute.accessMbps.toFixed(1)} / ${link.rateMbps.toFixed(1)} Mbps`]);
+  }
   el('probe-losses').replaceChildren(...terms.map(([name,value])=>{
     const row=document.createElement('div'),term=document.createElement('dt'),number=document.createElement('dd');
     term.textContent=name;number.textContent=value;row.append(term,number);return row;
   }));
-  return t("{0} · 离地 1.15 m · {1} · {2}", localLabel(room.name), db(signal), moveLabel(id));
+  return mapMetric==='rate'
+    ? t("{0} · 离地 1.15 m · {1} Mbps · {2}",localLabel(room.name),bestRoute.rateMbps.toFixed(1),route)
+    : t("{0} · 离地 1.15 m · {1} · {2}", localLabel(room.name), db(signal), moveLabel(id));
 }
 function sumFloors(rows:ReturnType<typeof summarizeTrace>){
   return rows.reduce((sum,row)=>({good:sum.good+row.good,total:sum.total+row.total,missing:sum.missing+row.missing}),{good:0,total:0,missing:0});
@@ -773,13 +792,14 @@ function renderComparison(settings:CoverageSettings){
     return;
   }
   if(baseline.context!==comparisonContext(settings)){
-    status.textContent=t("户型、门状态或信道已改变。恢复原配置继续比较，或保存新的基准。");
+    status.textContent=t("户型、门状态、信道或噪声假设已改变。恢复原配置继续比较，或保存新的基准。");
     return;
   }
   if(!hasSamples){status.textContent=t("正在等待当前覆盖结果。");return;}
-  const previous=summarizeTrace(baseline.grid,scene,target);
+  const previous=summarizeTrace(baseline.grid,scene,displayTarget(),displayValue);
+  const current=summarizeTrace(traceResult!,scene,displayTarget(),displayValue);
   const withWhole=(rows:typeof previous)=>[sumFloors(rows),...rows];
-  const before=withWhole(previous),after=withWhole(traceSummary);
+  const before=withWhole(previous),after=withWhole(current);
   const rate=({good,total}:typeof before[number])=>total?100*good/total:null;
   el('compare-rows').replaceChildren(...after.map((row,index)=>{
     const tr=document.createElement('tr'),label=document.createElement('th');
@@ -793,7 +813,9 @@ function renderComparison(settings:CoverageSettings){
     return tr;
   }));
   el('compare-reference').textContent=t("基准 · {0}", baseline.describe());
-  status.textContent=t("同一户型及主路由信道 · 离地 1.15 m · 统一门槛 {0} dBm", target);
+  status.textContent=mapMetric==='rate'?
+    t("同一户型及噪声假设 · 离地 1.15 m · 估算速率 ≥ {0} Mbps",rateTargetMbps):
+    t("同一户型及主路由信道 · 离地 1.15 m · 统一门槛 {0} dBm", target);
   results.hidden=false;
 }
 function render(){
@@ -818,6 +840,12 @@ function render(){
   el('weak-filter').hidden=!whole||!volumeEnabled;
   el<HTMLInputElement>('weak-only').checked=weakOnly;
   el<HTMLInputElement>('interior-toggle').checked=interiorView;
+  const rateView=mapMetric==='rate',low=rateView?'0':'≤−90',high=rateView?`${maxRateMbps.toFixed(1)} Mbps`:'≥−25 dBm';
+  el('map-legend-title').textContent=t(rateView?"端到端速率（估算）":"信号强度");
+  el('map-legend-low').textContent=el('section-legend-low').textContent=low;
+  el('map-legend-high').textContent=el('section-legend-high').textContent=high;
+  el('section-metric-label').textContent=t(rateView?"各高度的估算端到端速率":"各高度的接收功率");
+  el('weak-filter-label').textContent=rateView?t("只看低于 {0} Mbps",rateTargetMbps):t("只看弱信号");
   el('map-legend').hidden=!trace?.points.length||(whole&&(interiorView||validationOverlay));
   el('residual-legend').hidden=!(whole&&validationOverlay);
   const volumeToggle=el<HTMLInputElement>('volume-toggle');
@@ -828,13 +856,19 @@ function render(){
   const hasVolume=Boolean(trace?.points.some(point=>point.signal!==null));
   volumeToggle.disabled=!hasVolume;
   const volumeStatus=el('volume-status');
-  const links=trace?.backhauls??[],readyLinks=links.filter(link=>link.dbm>=backhaulMinimum);
-  volumeStatus.textContent=links.length?t("5 GHz 回程 · {0}/{1} 台无线节点达到 −75 dBm 门槛", readyLinks.length, links.length):'';
+  const links=trace?.backhauls??[],readyLinks=links.filter(link=>link.snrDb>=recommendedSnr);
+  volumeStatus.textContent=links.length?t("5 GHz 回程 · {0}/{1} 台无线节点达到建议余量（{2} dB SNR）",readyLinks.length,links.length,recommendedSnr):'';
   volumeStatus.hidden=!volumeStatus.textContent;
   el('network-backhaul').hidden=!links.length;
   const backhaulRows=links.map(link=>{
     const row=document.createElement('li');
-    row.textContent=`${moveLabel(link.relayId)} ← ${moveLabel(link.routerId)} · ${db(link.dbm)} · ${link.dbm>=backhaulMinimum?t("计入覆盖"):t("回程不足")}`;
+    const state=link.snrDb>=recommendedSnr?t("回程充足"):link.rateMbps>0?t("回程偏弱"):t("回程不可用");
+    const linkText=document.createElement('span'),pathText=document.createElement('small');
+    linkText.textContent=t("{0} ↔ {1} · 正向 {2} / 反向 {3} · 最低 SNR {4} dB · 回程估算 {5} Mbps · {6}",
+      moveLabel(link.relayId),moveLabel(link.routerId),db(link.dbm),db(link.returnDbm),link.snrDb.toFixed(1),link.rateMbps.toFixed(1),state);
+    const {meters,wallDb,doorDb,floorDb}=link.loss;
+    pathText.textContent=t("三维距离 {0} m · 墙 {1} dB · 门 {2} dB · 楼板 {3} dB",meters.toFixed(1),wallDb,doorDb,floorDb);
+    row.append(linkText,pathText);
     return row;
   });
   el('network-backhaul-links').replaceChildren(...backhaulRows);
@@ -874,12 +908,14 @@ function render(){
   el('map-band').textContent=channel?`${band} GHz · ch ${channel.channel}`:band+' GHz';el('map-mode').textContent=networkLabel();
   const point=renderProbe(settings,!whole&&mapTool==='probe'&&!markingCandidate);
   const readout=trace
-    ? whole?(sectionEnabled?t("紫色虚线是当前切线。"):volumeEnabled?(weakOnly&&!trace.points.some(point=>point.signal!==null&&point.signal<target)?t("没有低于门槛的采样点。取消「只看弱信号」可查看全部。"):t("三维采样点 · 拖动旋转")):'')
+    ? whole?(sectionEnabled?t("紫色虚线是当前切线。"):volumeEnabled?(weakOnly&&!trace.points.some(point=>displayValue(point)<displayTarget())?t("没有低于门槛的采样点。取消筛选可查看全部。"):t("三维采样点 · 拖动旋转")):'')
       : point||(mapTool==='probe'&&!markingCandidate?t("点房间查看信号"):'')
     : '';
   el('point-readout').textContent=whole&&validationOverlay&&experiment?(experiment.synthetic?t("合成数据 · "):t("实测留出点 · "))+t(metricNames[evaluationModel])+t("误差 · 拖动旋转"):readout;
   traceSummary=trace?summarizeTrace(trace,scene,target):[];
   const totals=sumFloors(traceSummary);
+  const rateRows=trace?summarizeTrace(trace,scene,rateTargetMbps,point=>point.rateMbps):[];
+  const rateTotals=sumFloors(rateRows);
   const configText=[hardware?.name??t("自定义天线"),`${band} GHz`,networkLabel(),t("门槛 {0} dBm", target)].join(' · ');
   el('coverage-config').textContent=configText;
   const result=document.createElement('article');result.className='result-item current coverage-total';
@@ -891,7 +927,12 @@ function render(){
     mainMetric.textContent=coverageStatus();
   }
   result.append(mainMetric);if(detail.textContent) result.append(detail);
-  el('result-grid').replaceChildren(result);
+  const service=document.createElement('article');service.className='result-item';
+  const serviceMetric=document.createElement('strong'),serviceNote=document.createElement('p');
+  serviceMetric.textContent=t("{0}/{1} 个采样点估算速率 ≥ {2} Mbps",rateTotals.good,rateTotals.total,rateTargetMbps);
+  serviceNote.textContent=t("20 MHz · 单终端 · 单空间流");
+  service.append(serviceMetric,serviceNote);
+  el('result-grid').replaceChildren(...(rateTotals.total?[result,service]:[result]));
   const coverageFloors=el('coverage-floors');
   coverageFloors.hidden=!trace||!totals.total;
   coverageFloors.replaceChildren(...(trace?traceSummary.map((row,level)=>{
@@ -903,7 +944,8 @@ function render(){
     const heading=document.createElement('strong');heading.textContent=floorName(scene,level);
     const counts=document.createElement('span');counts.textContent=row.total?t("达标 {0}/{1}", row.good, row.total):t("无采样点");
     const signal=document.createElement('span');signal.textContent=median===undefined?t("信号中位数 —"):t("信号中位数 {0} · 余量 {1}{2} dB", db(median), median-target>=0?'+':'', Math.round(median-target));
-    button.append(heading,counts,signal);return button;
+    const rate=document.createElement('span');rate.textContent=t("估算速率 ≥ {0} Mbps · {1}/{2}",rateTargetMbps,rateRows[level].good,row.total);
+    button.append(heading,counts,signal,rate);return button;
   }):[]));
   el('method').hidden=!trace;
   el('method').textContent=t("按离地 1.15 m 的采样面统计。余量为信号中位数与覆盖门槛的差值。");
@@ -1097,7 +1139,7 @@ function renderDoors(){
 }
 function currentPlacement():PlacementPlan{
   return {version:1,main,relay,settings:placement,bearingLocked,azimuth:antenna.azimuth,tilt:antenna.tilt,candidates,focus,
-    network:{mode,devices:structuredClone([...extras.values()]),primaryProfile:device,primaryPower:power,primaryPattern:antenna.pattern,band}};
+    network:{mode,devices:structuredClone([...extras.values()]),primaryProfile:device,primaryPower:power,primaryPattern:antenna.pattern,band,noiseFloorDbm}};
 }
 function setScene(next:Scene,label:string,plan?:PlacementPlan,level=0,previousProbe?:Point){
   scene=next;origin=label;example='';floorLevel=level;
@@ -1113,6 +1155,8 @@ function setScene(next:Scene,label:string,plan?:PlacementPlan,level=0,previousPr
     if(plan.network){
       const configuration=plan.network;
       mode=configuration.mode;device=configuration.primaryProfile;power=configuration.primaryPower;band=configuration.band;
+      noiseFloorDbm=configuration.noiseFloorDbm??defaultNoiseFloor;
+      el<HTMLInputElement>('noise-floor').value=String(noiseFloorDbm);
       el<HTMLSelectElement>('router-profile').value=device??'generic';
       if(configuration.primaryPattern) antenna.pattern=configuration.primaryPattern;
       el<HTMLSelectElement>('antenna').value=antenna.pattern;
@@ -1355,6 +1399,12 @@ el<HTMLInputElement>('weak-only').addEventListener('change',event=>{
   weakOnly=(event.currentTarget as HTMLInputElement).checked;
   render();
 });
+el<HTMLSelectElement>('map-metric').addEventListener('change',event=>{
+  mapMetric=(event.currentTarget as HTMLSelectElement).value==='rate'?'rate':'signal';
+  validationOverlay=false;
+  if(view==='building'&&interiorView) interiorView=false;
+  render();
+});
 function refreshSection(){updateSection();drawSoon();}
 sectionSlider.addEventListener('input',()=>{
   if(!sectionCut) return;
@@ -1413,6 +1463,15 @@ for(const key of ['power','target'] as const) el<HTMLInputElement>(key).addEvent
   else target=input.valueAsNumber;
   render();
 });
+el<HTMLInputElement>('noise-floor').addEventListener('change',event=>{
+  const input=event.currentTarget as HTMLInputElement;
+  if(!input.checkValidity()||!Number.isFinite(input.valueAsNumber)){
+    input.value=String(noiseFloorDbm);
+    return;
+  }
+  noiseFloorDbm=input.valueAsNumber;
+  render();
+});
 el<HTMLSelectElement>('antenna').addEventListener('change',event=>{
   antenna.pattern=(event.currentTarget as HTMLSelectElement).value as AntennaInput['pattern'];render();
 });
@@ -1463,10 +1522,11 @@ el('coverage-floors').addEventListener('click',event=>{
   el('workbench').focus({preventScroll:true});el('workbench').scrollIntoView({block:'start'});
 });
 el('reset').addEventListener('click',()=>{
-  band=5;mode='single';power=20;target=-67;antenna={...defaultAntenna};
+  band=5;mode='single';power=20;target=-67;noiseFloorDbm=defaultNoiseFloor;antenna={...defaultAntenna};
   device=archerC7.id;el<HTMLSelectElement>('router-profile').value=device;
   el<HTMLSelectElement>('antenna').value='iso';el<HTMLInputElement>('antenna-azimuth').value='0';el<HTMLInputElement>('antenna-tilt').value='0';
   el<HTMLInputElement>('power').value='20';el<HTMLInputElement>('target').value='-67';
+  el<HTMLInputElement>('noise-floor').value=String(defaultNoiseFloor);
   loadExample(example||'apartment');
 });
 const importer=el<HTMLInputElement>('import');
@@ -1791,7 +1851,7 @@ el('advice-form').addEventListener('submit',async event=>{
         description:el<HTMLTextAreaElement>('needs').value,region:el<HTMLSelectElement>('advice-region').value,
         radio:{band,target,mode,upstreamDbm:traceResult?.upstream??null,source:traceResult?t(modelName):undefined,
           nodes:activeDevices().map(id=>({name:moveLabel(id),type:isRouterId(id)?'wired-router':'wireless-node',floor:floorName(scene,levelOf(placed(id)))})),
-          backhauls:traceResult?.backhauls.map(link=>({node:moveLabel(link.relayId),router:moveLabel(link.routerId),dbm:link.dbm})),
+          backhauls:traceResult?.backhauls.map(link=>({node:moveLabel(link.relayId),router:moveLabel(link.routerId),dbm:link.dbm,returnDbm:link.returnDbm,snrDb:link.snrDb,sharedAirtime:link.sharedAirtime})),
           floors:traceResult?traceSummary.map((item,level)=>({name:floorName(scene,level),...item})):[]},
         mainFloor:floorName(scene,levelOf(main)),nodeFloor:floorName(scene,levelOf(relay))
       })

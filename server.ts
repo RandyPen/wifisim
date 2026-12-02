@@ -37,7 +37,8 @@ export async function kimiRequest(request:Request, action:'reconstruct'|'advise'
   const isFloorName=(n:unknown)=>typeof n==='string'&&n.length>0&&n.length<=50;
   const radio=input.radio as {band:number,target:number,source?:string,mode?:string,upstreamDbm?:number|null,
     floors?:{name:string,good:number,total:number,missing:number}[],
-    nodes?:{name:string,type:string,floor:string}[],backhauls?:{node:string,router:string,dbm:number}[]}|undefined;
+    nodes?:{name:string,type:string,floor:string}[],
+    backhauls?:{node:string,router:string,dbm:number,returnDbm?:number,snrDb?:number,sharedAirtime?:boolean}[]}|undefined;
   if(action==='advise'&&(
     !radio||![2.4,5,6].includes(radio.band)||!Number.isFinite(radio.target)||radio.target < -90||radio.target > -40||
     !Array.isArray(radio.floors)||radio.floors.length>4||
@@ -47,10 +48,13 @@ export async function kimiRequest(request:Request, action:'reconstruct'|'advise'
     (radio.nodes!==undefined&&(!Array.isArray(radio.nodes)||radio.nodes.length>12||
       radio.nodes.some(node=>!node||!isFloorName(node.name)||!isFloorName(node.floor)||!['wired-router','wireless-node'].includes(node.type))))||
     (radio.backhauls!==undefined&&(!Array.isArray(radio.backhauls)||radio.backhauls.length>11||
-      radio.backhauls.some(link=>!link||!isFloorName(link.node)||!isFloorName(link.router)||!Number.isFinite(link.dbm))))||
+      radio.backhauls.some(link=>!link||!isFloorName(link.node)||!isFloorName(link.router)||!Number.isFinite(link.dbm)||
+        (link.returnDbm!==undefined&&!Number.isFinite(link.returnDbm))||
+        (link.snrDb!==undefined&&!Number.isFinite(link.snrDb))||
+        (link.sharedAirtime!==undefined&&typeof link.sharedAirtime!=='boolean'))))||
     (radio.source!==undefined&&!isFloorName(radio.source))||!isFloorName(input.mainFloor)||!isFloorName(input.nodeFloor)
   )) return fail(t("覆盖摘要格式无效。"),400);
-  const system=action==='reconstruct'?reconstructionPrompt:'你是家庭 WiFi 采购顾问。依据用户需求给出应核对的设备规格、摆放与实测建议。覆盖统计和无线回程都是室内路径损耗模型的预测。附加路由器假设为有线接入，中继器使用直接连接路由器的 5 GHz 回程，门槛为 −75 dBm。结果无法推知吞吐、干扰或漫游。若无有效预测，请给核对清单和测量建议。不要编造产品、价格或实测信息。输出 JSON 对象 {"advice":"至多 400 字，使用短段落"}。';
+  const system=action==='reconstruct'?reconstructionPrompt:'你是家庭 WiFi 采购顾问。依据用户需求给出应核对的设备规格、摆放与实测建议。覆盖和回程都是模型预测。附加路由器假设为有线接入。dbm 和 returnDbm 分别是 5 GHz 回程正向和反向功率，snrDb 是较弱方向的信噪比。5 dB 以下或等于 5 dB 的回程不可用，20 dB 为建议余量。同频两段链路分时传输。勿将结果当成实测吞吐。若无有效预测，请给核对清单和测量建议。不要编造产品、价格或实测信息。输出 JSON 对象 {"advice":"至多 400 字，使用短段落"}。';
   const prompt=action==='reconstruct'
     ? [{type:'text',text:t("用户提供的尺寸和方向备注（可为空）：")+input.description},...(input.photos as string[]).map(url=>({type:'image_url',image_url:{url}}))]
     : [{type:'text',text:JSON.stringify({needs:input.description,radio,routerFloor:input.mainFloor,nodeFloor:input.nodeFloor})}];

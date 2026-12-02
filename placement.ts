@@ -3,6 +3,7 @@ import {contains,floorsOf,levelOf,type Point,type Scene} from './radio';
 import type {Mode} from './radio';
 import {routerProfile} from './router-profile';
 import type {AntennaInput} from './ray-export';
+import {maxNoiseFloor,minNoiseFloor} from './link-quality';
 
 export type PlacementRule='free'|'fixed'|'candidates';
 export type Candidate=Point & {label:string,ethernet:boolean};
@@ -13,7 +14,8 @@ export type ExtraDevice={id:ExtraDeviceId,point:Point,placement:Placement,profil
 export const maxExtraDevices=10;
 export type PlacementPlan={version:1,main:Point,relay:Point,settings:Record<PlacementDevice,Placement>,
   bearingLocked:boolean,azimuth:number,tilt:number,candidates:Candidate[],focus?:Point,
-  network?:{mode:Mode,devices:ExtraDevice[],primaryProfile?:string,primaryPower:number,primaryPattern?:AntennaInput['pattern'],band:2.4|5|6}};
+  network?:{mode:Mode,devices:ExtraDevice[],primaryProfile?:string,primaryPower:number,primaryPattern?:AntennaInput['pattern'],
+    band:2.4|5|6,noiseFloorDbm?:number}};
 
 export const antennaHeight=(point:Point)=>point.antennaHeight??1.3;
 export const samePosition=(a:Point,b:Point)=>levelOf(a)===levelOf(b)&&Math.hypot(a.x-b.x,a.y-b.y)<.001;
@@ -56,6 +58,7 @@ export function parsePlacement(value:unknown,scene:Scene):PlacementPlan{
   if(network!==undefined){
     if(!network||!['single','repeater','mesh'].includes(network.mode)||![2.4,5,6].includes(network.band)||
       !Number.isFinite(network.primaryPower)||network.primaryPower<0||network.primaryPower>30||
+      (network.noiseFloorDbm!==undefined&&(!Number.isFinite(network.noiseFloorDbm)||network.noiseFloorDbm<minNoiseFloor||network.noiseFloorDbm>maxNoiseFloor))||
       (network.primaryPattern!==undefined&&!['iso','dipole','tr38901'].includes(network.primaryPattern))||
       (network.primaryProfile!==undefined&&!routerProfile(network.primaryProfile)?.channels[network.band])||
       !Array.isArray(network.devices)||network.devices.length>maxExtraDevices) throw new Error(t("组网设置无效。"));
