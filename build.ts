@@ -1,9 +1,7 @@
-import {localizeHtml} from './localize-html';
+import {rm} from 'node:fs/promises';
 
-const markup=await Bun.file('index.html').text();
-await Bun.write('dist/client/index.html',localizeHtml(markup,'zh-Hans'));
-await Bun.write('dist/client/en.html',localizeHtml(markup,'en'));
-for(const file of ['style.css','slab-fdtd.wasm','benchmark_public.py','slab-fdtd.ts','slab-fdtd-wasm.rs']){
+await rm('dist/client/en.html',{force:true});
+for(const file of ['index.html','style.css','slab-fdtd.wasm','benchmark_public.py','slab-fdtd.ts','slab-fdtd-wasm.rs']){
   await Bun.write(`dist/client/${file}`,Bun.file(file));
 }
 const wasm=Buffer.from(await Bun.file('slab-fdtd.wasm').arrayBuffer());

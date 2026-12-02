@@ -1,19 +1,14 @@
 import {expect,test} from 'bun:test';
-import {localizeHtml} from './localize-html';
 import {t,translateFor} from './i18n';
 import advice from './api/advise';
 import reconstruct from './api/reconstruct';
 
-test('the two HTML pages share controls and advertise the correct language and home route',async()=>{
+test('one HTML entry provides both in-page language controls',async()=>{
   const source=await Bun.file(new URL('./index.html',import.meta.url)).text();
-  const english=localizeHtml(source,'en'),chinese=localizeHtml(source,'zh-Hans');
-  expect(english).toContain('<html lang="en">');
-  expect(english).toContain('data-home href="/en"');
-  expect(english).toContain('data-language="en" aria-current="page"');
-  expect(english).toContain('Add extender');
-  expect(english).not.toMatch(/\p{Script=Han}/u);
-  expect(chinese).toContain('data-language="zh-Hans" aria-current="page"');
-  expect(chinese).toContain('添加中继器');
+  expect(source).toContain('<html lang="zh-Hans">');
+  expect(source).toContain('<button type="button" lang="zh-Hans" data-language="zh-Hans"');
+  expect(source).toContain('<button type="button" lang="en" data-language="en"');
+  expect(source).not.toContain('href="/en"');
 });
 
 test('translations preserve runtime substitutions',()=>{

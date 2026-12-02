@@ -1,4 +1,3 @@
-import {t} from './i18n';
 import {contains,elevations,estimate,floorsOf,levelOf,type Band,type Mode,type PathLoss,type Point,type Scene} from './radio';
 import type {AntennaInput} from './ray-export';
 import type {ExtraDeviceId} from './placement';
@@ -17,7 +16,7 @@ export type SignalPoint={point:Point,z:number,signal:number};
 export type CoverageGrid={step:number,points:SignalPoint[],upstream:number|null,backhauls:Backhaul[]};
 export type CoverageReply={id:number,grid:CoverageGrid}|{id:number,error:string};
 export const backhaulMinimum=-75;
-export const modelName=t("室内路径损耗模型");
+export const modelName="室内路径损耗模型";
 const relayEirp=18;
 
 export function comparisonContext({scene,band,frequencyMHz}:CoverageSettings){

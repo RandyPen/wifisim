@@ -1,4 +1,5 @@
-import {currentLocale,t} from './i18n';
+import {currentLocale,label as localLabel,localeFrom,relabelNotice,setLocale,t,type Locale} from './i18n';
+import {bindPageLanguage} from './page-language';
 import {maxKimiRequestBytes,maxPhotoDataLength} from './request-limits';
 import {parseScene,materialNames,floorsOf,floorName,levelOf,contains,elevations,doorOf,doorMaterialNames,cutDoor,type Footprint,type Room,type Wall,type Door,type DoorMaterial,type Stair,type Scene,type Point,type Band,type Mode,type Material} from './radio';
 import {examples} from './examples';
@@ -9,7 +10,7 @@ import {backhaulMinimum,comparisonContext,coverageModel,modelName,type CoverageG
 import {archerC7,routerProfile,routerProfiles} from './router-profile';
 import {paintRouter} from './router-model';
 import {traceFloor,summarizeTrace,type TracePoint} from './trace-display';
-import {openWaveLab,useWaveFrequency} from './wave-lab';
+import {openWaveLab,refreshWaveLanguage,useWaveFrequency} from './wave-lab';
 import {drawSectionPlan,drawSignalSection,signalSection,type CutAxis,type SignalSection} from './signal-section';
 import {antennaHeight,compatibleCandidate,fitsNode,maxExtraDevices,onFloor,parsePlacement,placementTarget,samePosition,type Candidate,type ExtraDevice,type ExtraDeviceId,type Placement,type PlacementDevice,type PlacementPlan,type PlacementRule} from './placement';
 import {csvHeader,parseMeasurements,sampleMeasurements,fitAndEvaluate,stats,validationReference,type MetricKey,type Measurement,type EvaluationRow} from './validation';
@@ -18,12 +19,15 @@ import publicBenchmark from './public-baseline.json';
 import {finishColors,roomFinish,furnitureBoxes,partitionWall,type Box,type Panel} from './interior';
 
 function el<T extends HTMLElement=HTMLElement>(id:string){return document.getElementById(id) as T;}
+const applyPageLanguage=bindPageLanguage(document);
+setLocale(localeFrom(new URL(location.href).searchParams.get('lang')));
+applyPageLanguage(currentLocale());
 const canvas=el<HTMLCanvasElement>('map');
 const ctx=canvas.getContext('2d');
 if(!ctx) throw new Error(t("当前浏览器无法显示户型画布。"));
 const map = ctx;
 const bands = el('bands'), modes=el('modes'), views=el('views');
-const config:Record<Mode,string>={single:t("单路由器"),repeater:t("路由器 + 中继器"),mesh:t("双节点无线 Mesh")};
+const config:Record<Mode,string>={single:"单路由器",repeater:"路由器 + 中继器",mesh:"双节点无线 Mesh"};
 const modeList=Object.keys(config) as Mode[];
 const examplePicker=el<HTMLSelectElement>('examples'), floorPicker=el<HTMLSelectElement>('floors');
 const placementDevices=['main','relay'] as const;
@@ -46,7 +50,7 @@ let candidates:Candidate[]=[], markingCandidate:Pick<Candidate,'label'|'ethernet
 const isRouterId=(id:NetworkId):id is 'main'|`router-${number}`=>id==='main'||id.startsWith('router-');
 const placed=(id:NetworkId)=>id==='main'?main:id==='relay'?relay:extras.get(id)!.point;
 const rules=(id:NetworkId)=>id==='main'||id==='relay'?placement[id]:extras.get(id)!.placement;
-const moveLabel=(id:NetworkId)=>id==='main'?t("主路由"):id==='relay'?(mode==='repeater'?t("中继器 1"):t("无线节点")):
+const moveLabel=(id:NetworkId,scheme:Mode=mode)=>id==='main'?t("主路由"):id==='relay'?(scheme==='repeater'?t("中继器 1"):t("无线节点")):
   `${isRouterId(id)?t("路由器"):t("中继器")} ${id.split('-')[1]}`;
 const activeDevices=():NetworkId[]=>mode==='single'?['main',...extras.keys()]:['main','relay',...extras.keys()];
 function setPlaced(id:NetworkId,point:Point){
@@ -54,9 +58,9 @@ function setPlaced(id:NetworkId,point:Point){
   else if(id==='relay') relay=point;
   else extras.get(id)!.point=point;
 }
-function networkLabel(){
-  const routers=activeDevices().filter(isRouterId).length,relays=activeDevices().length-routers;
-  return extras.size?t("{0} 台路由器{1}", routers, relays?t(" + {0} 台无线节点", relays):''):config[mode];
+function networkLabel(ids=activeDevices(),scheme:Mode=mode){
+  const routers=ids.filter(isRouterId).length,relays=ids.length-routers;
+  return ids.some(id=>id!=='main'&&id!=='relay')?t("{0} 台路由器{1}", routers, relays?t(" + {0} 台无线节点", relays):''):t(config[scheme]);
 }
 const defaultAntenna:AntennaInput={pattern:'iso',azimuth:0,tilt:0};
 let antenna={...defaultAntenna};
@@ -73,7 +77,7 @@ let drag:{id:number,x:number}|undefined;
 type HeatCell = {x:number,y:number,w:number,h:number,color:string};
 let floorHeat: HeatCell[][]=[];
 let traceResult:CoverageGrid|undefined;
-let baseline:{context:string,grid:CoverageGrid,label:string}|undefined;
+let baseline:{context:string,grid:CoverageGrid,describe:()=>string}|undefined;
 let coverageWorker:Worker|undefined, coverageKey='', coverageError='';
 let coverageRequest=0;
 const frequencyDefaults:Record<Band,number>={2.4:2412,5:5180,6:5975};
@@ -140,10 +144,13 @@ function vacantPosition(building:Scene,preferred:number,occupied:Point[]){
     }
   }
 }
-function syncFloors(){
+function localizeFloorOptions(){
   for(const picker of [floorPicker,...Object.values(targetFloors)]){
     picker.replaceChildren(...floorsOf(scene).map((_,i)=>new Option(floorName(scene,i),String(i))));
   }
+}
+function syncFloors(){
+  localizeFloorOptions();
   for(const id of [...placementDevices,...extras.keys()]) targetLevel[id]=levelOf(placed(id));
   el('floor-control').hidden=floorPicker.options.length===1;
   examplePicker.value=example;
@@ -552,11 +559,11 @@ function draw(){
   map.textAlign='center';map.textBaseline='middle';map.font='650 13px system-ui';
   for(const r of floor.rooms){
     const p=project(center(r));map.fillStyle='#122f44';
-    const width=map.measureText(r.name).width;
+    const name=localLabel(r.name),width=map.measureText(name).width;
     const maxWidth=Math.max(22,r.w*s*.71);
     const pill=Math.min(width,maxWidth)+12;
     map.beginPath();map.roundRect(p.x-pill/2,p.y-9,pill,18,5);map.fill();
-    map.fillStyle='#fff';map.fillText(r.name,p.x,p.y,maxWidth);
+    map.fillStyle='#fff';map.fillText(name,p.x,p.y,maxWidth);
   }
   paintCandidates(undefined,floorLevel);
   drawNetworkLinks(floorLevel,undefined,iso);
@@ -716,11 +723,11 @@ function renderPlacement(){
   el('placement-focus').hidden=!focus;
   const current=candidates.find(candidate=>samePosition(candidate,node));
   const warning=settings.rule==='candidates'&&!active.some(candidate=>samePosition(candidate,node))?t(" · 请选择一个合规候选点"):'';
-  el('placement-location').textContent=`${nodeLabel(role)} · ${floorName(scene,levelOf(node))} · ${current?.label??`${node.x.toFixed(2)}, ${node.y.toFixed(2)} m`}${warning}`;
+  el('placement-location').textContent=`${nodeLabel(role)} · ${floorName(scene,levelOf(node))} · ${current?localLabel(current.label):`${node.x.toFixed(2)}, ${node.y.toFixed(2)} m`}${warning}`;
   const list=el('placement-candidates');
   const rows=candidates.map((candidate,index)=>{
     const row=document.createElement('div');row.className='placement-candidate';
-    const label=document.createElement('span');label.textContent=`${candidate.label} · ${floorName(scene,levelOf(candidate))} · ${candidate.ethernet?t("电源 + 网口"):t("电源")}`;
+    const label=document.createElement('span');label.textContent=`${localLabel(candidate.label)} · ${floorName(scene,levelOf(candidate))} · ${candidate.ethernet?t("电源 + 网口"):t("电源")}`;
     const move=document.createElement('button');move.type='button';move.className='quiet';move.dataset.candidate=String(index);
     move.textContent=samePosition(candidate,node)?t("当前位置"):t("摆在这里");move.setAttribute('aria-label',move.textContent+' '+candidate.label);
     move.disabled=settings.rule==='fixed'||!active.includes(candidate)||samePosition(candidate,node);
@@ -748,7 +755,7 @@ function renderProbe(settings:CoverageSettings,visible:boolean){
     const row=document.createElement('div'),term=document.createElement('dt'),number=document.createElement('dd');
     term.textContent=name;number.textContent=value;row.append(term,number);return row;
   }));
-  return t("{0} · 离地 1.15 m · {1} · {2}", room.name, db(signal), moveLabel(id));
+  return t("{0} · 离地 1.15 m · {1} · {2}", localLabel(room.name), db(signal), moveLabel(id));
 }
 function sumFloors(rows:ReturnType<typeof summarizeTrace>){
   return rows.reduce((sum,row)=>({good:sum.good+row.good,total:sum.total+row.total,missing:sum.missing+row.missing}),{good:0,total:0,missing:0});
@@ -785,7 +792,7 @@ function renderComparison(settings:CoverageSettings){
     if(delta) change.className=delta>0?'positive':'negative';
     return tr;
   }));
-  el('compare-reference').textContent=t("基准 · {0}", baseline.label);
+  el('compare-reference').textContent=t("基准 · {0}", baseline.describe());
   status.textContent=t("同一户型及主路由信道 · 离地 1.15 m · 统一门槛 {0} dBm", target);
   results.hidden=false;
 }
@@ -836,7 +843,8 @@ function render(){
   const solverStatus=el('solver-status');
   const solverText=coverageStatus();
   if(solverStatus.textContent!==solverText) solverStatus.textContent=solverText;
-  el('source').lastChild!.textContent=' '+origin;
+  el('source').lastChild!.textContent=' '+localLabel(origin);
+  el('scene-notes').textContent=scene.notes.map(localLabel).join('　');
   const floor=floorsOf(scene)[floorLevel], floorCount=floorPicker.options.length;
   floorPicker.value=String(floorLevel);
   el('scene-meta').textContent=floorCount===1
@@ -857,7 +865,7 @@ function render(){
   }
   if(hardware&&channel){
     el('router-metadata').textContent=t("{0} · FCC {1} · 信道 {2} · {3} · {4} dBm 传导总功率 · {5} dBi 峰值增益", hardware.standard, hardware.fccId, channel.channel, channel.mode, channel.powerDbm, channel.peakGainDbi);
-    const report=el<HTMLAnchorElement>('router-report');report.href=channel.source;report.title=channel.report;
+    const report=el<HTMLAnchorElement>('router-report');report.href=channel.source;report.title=localLabel(channel.report);
     const gainReport=el<HTMLAnchorElement>('router-gain-report');
     gainReport.hidden=!channel.gainSource;
     if(channel.gainSource) gainReport.href=channel.gainSource;
@@ -869,7 +877,7 @@ function render(){
     ? whole?(sectionEnabled?t("紫色虚线是当前切线。"):volumeEnabled?(weakOnly&&!trace.points.some(point=>point.signal!==null&&point.signal<target)?t("没有低于门槛的采样点。取消「只看弱信号」可查看全部。"):t("三维采样点 · 拖动旋转")):'')
       : point||(mapTool==='probe'&&!markingCandidate?t("点房间查看信号"):'')
     : '';
-  el('point-readout').textContent=whole&&validationOverlay&&experiment?(experiment.synthetic?t("合成数据 · "):t("实测留出点 · "))+metricNames[evaluationModel]+t("误差 · 拖动旋转"):readout;
+  el('point-readout').textContent=whole&&validationOverlay&&experiment?(experiment.synthetic?t("合成数据 · "):t("实测留出点 · "))+t(metricNames[evaluationModel])+t("误差 · 拖动旋转"):readout;
   traceSummary=trace?summarizeTrace(trace,scene,target):[];
   const totals=sumFloors(traceSummary);
   const configText=[hardware?.name??t("自定义天线"),`${band} GHz`,networkLabel(),t("门槛 {0} dBm", target)].join(' · ');
@@ -900,8 +908,8 @@ function render(){
   el('method').hidden=!trace;
   el('method').textContent=t("按离地 1.15 m 的采样面统计。余量为信号中位数与覆盖门槛的差值。");
   renderComparison(settings);
-  el('science-input').textContent=t("户型来源 · {0}", origin);
-  el('science-solver').textContent=trace?t("{0} · {1} m 网格 · 浏览器计算", modelName, trace.step):coverageStatus();
+  el('science-input').textContent=t("户型来源 · {0}", localLabel(origin));
+  el('science-solver').textContent=trace?t("{0} · {1} m 网格 · 浏览器计算", t(modelName), trace.step):coverageStatus();
   el('science-validation').textContent=experiment?(experiment.synthetic?t("当前使用合成数据"):t("已导入本宅实测")):t("尚无本宅实测");
   renderValidation();
   draw();
@@ -955,14 +963,14 @@ function renderValidation(){
   chartKeys=['corrected'];
   el('plot-legend').replaceChildren(...chartKeys.map(key=>{
     const caption=document.createElement('span'),dot=document.createElement('i');
-    dot.style.backgroundColor=modelColors[key];caption.append(dot,metricNames[key]);
+    dot.style.backgroundColor=modelColors[key];caption.append(dot,t(metricNames[key]));
     return caption;
   }));
   const number=(v:number|null)=>v===null?'—':v.toFixed(1);
   el('validation-metrics').replaceChildren(...models.map(key=>{
     const metric=stats(common,key,target);
     const box=document.createElement('article');box.className='metric-card';
-    const heading=document.createElement('strong');heading.textContent=metricNames[key];heading.style.color=modelColors[key];
+    const heading=document.createElement('strong');heading.textContent=t(metricNames[key]);heading.style.color=modelColors[key];
     const value=document.createElement('b');value.textContent=number(metric.mae);
     const suffix=document.createElement('small');suffix.textContent=' dB MAE';value.append(suffix);
     const row=document.createElement('span');row.textContent=t("RMSE {0} dB · 偏差 {1} dB", number(metric.rmse), number(metric.bias));
@@ -970,7 +978,7 @@ function renderValidation(){
     box.append(heading,value,row,coverage);return box;
   }));
   const selector=el<HTMLSelectElement>('validation-model');
-  selector.replaceChildren(...models.map(key=>new Option(metricNames[key],key,false,key===evaluationModel)));
+  selector.replaceChildren(...models.map(key=>new Option(t(metricNames[key]),key,false,key===evaluationModel)));
   const ranked=common.filter(row=>row[evaluationModel]!==undefined).sort((a,b)=>Math.abs(b[evaluationModel]!-b.measured)-Math.abs(a[evaluationModel]!-a.measured)).slice(0,7);
   const table=document.createElement('table');
   const headers=table.createTHead().insertRow();
@@ -1067,7 +1075,7 @@ function renderDoors(){
       const door=doorOf(wall,floor.height);
       const row=document.createElement('div');row.className='door-row';
       const label=document.createElement('div');
-      label.textContent=`${floorName(scene,level)} · ${doorMaterialNames[door.material]} ${count}`;
+      label.textContent=`${floorName(scene,level)} · ${t(doorMaterialNames[door.material])} ${count}`;
       const loss=document.createElement('span');
       loss.textContent=door.open?t("开启"):t("关闭");
       const button=document.createElement('button');
@@ -1112,7 +1120,7 @@ function setScene(next:Scene,label:string,plan?:PlacementPlan,level=0,previousPr
     }
     el<HTMLDetailsElement>('placement').open=Boolean(candidates.length||placement.main.rule!=='free'||placement.relay.rule!=='free');
   }
-  el('scene-notes').textContent=scene.notes.join('　');el('notice').textContent='';
+  el('notice').textContent='';
   syncFloors();render();
 }
 function loadExample(id:string){
@@ -1127,7 +1135,7 @@ function loadExample(id:string){
     candidates=structuredClone(entry.placement.candidates);focus=entry.placement.focus;
   }
   el<HTMLDetailsElement>('placement').open=Boolean(entry.placement);
-  el('scene-notes').textContent=scene.notes.join('　');el('notice').textContent='';
+  el('notice').textContent='';
   syncFloors();render();
 }
 function resetPlacement(){
@@ -1139,7 +1147,12 @@ function resetPlacement(){
   el('placement-status').textContent='';
   el<HTMLFormElement>('candidate-form').reset();
 }
-for(const [id,entry] of Object.entries(examples)) examplePicker.add(new Option(entry.name,id));
+function localizeExampleOptions(){
+  examplePicker.replaceChildren(new Option(t("自定义户型"),''),
+    ...Object.entries(examples).map(([id,entry])=>new Option(t(entry.name),id)));
+  examplePicker.value=example;
+}
+localizeExampleOptions();
 examplePicker.addEventListener('change',()=>{
   if(!examplePicker.value){examplePicker.value=example;return;}
   loadExample(examplePicker.value);
@@ -1413,10 +1426,10 @@ for(const [id,key] of [['antenna-azimuth','azimuth'],['antenna-tilt','tilt']] as
 function coverageStatus(){
   if(coverageError) return t("浏览器求解失败 · {0}", coverageError);
   if(!traceResult) return t("正在浏览器计算覆盖");
-  return traceResult.points.length?modelName+t(" · 浏览器计算"):t("当前户型没有可计算的室内采样点");
+  return traceResult.points.length?t(modelName)+t(" · 浏览器计算"):t("当前户型没有可计算的室内采样点");
 }
 function renderWorkflow(){
-  el('flow-scene').textContent=origin;
+  el('flow-scene').textContent=localLabel(origin);
   el('flow-device').textContent=`${selectedRouter()?.name??t("自定义路由器")} · ${band} GHz`;
   el('flow-status').textContent=coverageStatus();
   el('flow-action').textContent=coverageError?t("重新计算"):t("查看覆盖图");
@@ -1433,10 +1446,12 @@ el('science-edit').addEventListener('click',()=>el('edit').click());
 el('compare-save').addEventListener('click',()=>{
   if(!traceResult||!traceSummary.some(row=>row.total>0)) return;
   const settings=coverageSettings();
-  const position=(point:Point)=>`${floorName(scene,levelOf(point))}（${point.x.toFixed(1)}, ${point.y.toFixed(1)} m）`;
-  const label=[selectedRouter()?.name??t("自定义路由器"),networkLabel(),
-    ...activeDevices().map(id=>`${moveLabel(id)} ${position(placed(id))}`)];
-  baseline={context:comparisonContext(settings),grid:traceResult,label:label.join(' · ')};
+  const ids=activeDevices(),positions=ids.map(placed),routerName=selectedRouter()?.name,scheme=mode;
+  const describe=()=>[routerName??t("自定义路由器"),networkLabel(ids,scheme),...ids.map((id,index)=>{
+    const point=positions[index];
+    return `${moveLabel(id,scheme)} ${floorName(settings.scene,levelOf(point))} (${point.x.toFixed(1)}, ${point.y.toFixed(1)} m)`;
+  })].join(' · ');
+  baseline={context:comparisonContext(settings),grid:traceResult,describe};
   renderComparison(settings);
 });
 el('compare-clear').addEventListener('click',()=>{baseline=undefined;renderComparison(coverageSettings());});
@@ -1466,7 +1481,7 @@ importer.addEventListener('change',async()=>{
     const {placementPlan,...geometry}=validated as Scene&{placementPlan?:unknown};
     const next:Scene=geometry;
     const plan=placementPlan===undefined?undefined:parsePlacement(placementPlan,next);
-    setScene(next,t("导入户型"),plan);
+    setScene(next,"导入户型",plan);
   }
   catch(error){el('notice').textContent=error instanceof Error?error.message:t("无法读取户型。");}
 });
@@ -1567,7 +1582,7 @@ el('edit').addEventListener('click',()=>{
     }
     floor.walls.forEach((segment,index)=>{
       const material=document.createElement('select');
-      for(const [type,name] of Object.entries(materialNames)) material.add(new Option(name,type,false,type===segment.material));
+      for(const [type,name] of Object.entries(materialNames)) material.add(new Option(t(name),type,false,type===segment.material));
       material.addEventListener('change',()=>editDraft(draft=>{
         const wall=currentFloor(draft).walls[index];wall.material=material.value as Material;
         if(wall.material!=='door') delete wall.door;
@@ -1579,7 +1594,7 @@ el('edit').addEventListener('click',()=>{
         const door=doorOf(segment,storyHeight),fields=document.createElement('div');fields.className='door-fields';
         const state=document.createElement('select');state.add(new Option(t("关门"),'closed',false,!door.open));state.add(new Option(t("开门"),'open',false,door.open));
         const kind=document.createElement('select');
-        for(const [value,name] of Object.entries(doorMaterialNames)) kind.add(new Option(name,value,false,value===door.material));
+        for(const [value,name] of Object.entries(doorMaterialNames)) kind.add(new Option(t(name),value,false,value===door.material));
         const tall=numeric(door.height,1.5,8,'any');
         const updateDoor=()=>{
           if(!tall.reportValidity()) return;
@@ -1656,7 +1671,7 @@ el('edit-form').addEventListener('submit',event=>{
     const count=plan.candidates.length;
     plan.candidates=plan.candidates.map(candidate=>({...candidate,...position(candidate)})).filter(candidate=>onFloor(next,candidate));
     if(plan.focus){const point=position(plan.focus);plan.focus=onFloor(next,point)?point:undefined;}
-    setScene(next,t("已编辑户型"),plan,Math.min(floorLevel,floorsOf(next).length-1),position(probe));
+    setScene(next,"已编辑户型",plan,Math.min(floorLevel,floorsOf(next).length-1),position(probe));
     if(plan.candidates.length<count) el('placement-status').textContent=t("已移除超出新户型范围的候选点。");
     edit.close();
   }catch(error){el('edit-status').textContent=error instanceof Error?error.message:t("无法保存户型。");}
@@ -1745,7 +1760,7 @@ el('photo-form').addEventListener('submit',async event=>{
     });
     const content=await response.json();
     if(!response.ok) throw new Error(content.error);
-    setScene(parseScene(content.scene),t("Kimi 照片草模"));
+    setScene(parseScene(content.scene),"Kimi 照片草模");
     photos=[];renderPhotos();el('photo-status').textContent='';pending=undefined;
     photoDialog.close();
   }catch(error){el('photo-status').textContent=error instanceof Error&&error.name==='AbortError'?t("已取消建模。"):error instanceof Error?error.message:t("建模请求失败。");}
@@ -1774,7 +1789,7 @@ el('advice-form').addEventListener('submit',async event=>{
       headers:{'Content-Type':'application/json','Accept-Language':currentLocale(),Authorization:'Bearer '+adviceKey.value.trim()},
       body:JSON.stringify({
         description:el<HTMLTextAreaElement>('needs').value,region:el<HTMLSelectElement>('advice-region').value,
-        radio:{band,target,mode,upstreamDbm:traceResult?.upstream??null,source:traceResult?modelName:undefined,
+        radio:{band,target,mode,upstreamDbm:traceResult?.upstream??null,source:traceResult?t(modelName):undefined,
           nodes:activeDevices().map(id=>({name:moveLabel(id),type:isRouterId(id)?'wired-router':'wireless-node',floor:floorName(scene,levelOf(placed(id)))})),
           backhauls:traceResult?.backhauls.map(link=>({node:moveLabel(link.relayId),router:moveLabel(link.routerId),dbm:link.dbm})),
           floors:traceResult?traceSummary.map((item,level)=>({name:floorName(scene,level),...item})):[]},
@@ -1788,3 +1803,32 @@ el('advice-form').addEventListener('submit',async event=>{
     adviceStatus.textContent=error instanceof Error&&error.name==='AbortError'?t("已取消生成。"):error instanceof Error?error.message:t("生成建议失败。");
   }finally{adviceRequest=undefined;askKimi.disabled=false;}
 });
+
+function switchLanguage(next:Locale){
+  const previous=currentLocale();
+  if(next===previous) return;
+  setLocale(next);
+  applyPageLanguage(next);
+  const url=new URL(location.href);
+  if(next==='en') url.searchParams.set('lang','en');
+  else url.searchParams.delete('lang');
+  history.replaceState(history.state,'',url);
+  localizeExampleOptions();
+  localizeFloorOptions();
+  routerPicker.querySelector<HTMLOptionElement>('[value="generic"]')!.textContent=t("自定义天线");
+  for(const card of extraCards.values()) card.remove();
+  extraCards.clear();
+  moveFeedback='';
+  for(const id of ['notice','placement-status','validation-status','photo-status','advice-status']){
+    const status=el(id);
+    if(status.textContent) status.textContent=relabelNotice(status.textContent,previous);
+  }
+  renderPhotos();
+  renderPublicBenchmark();
+  refreshWaveLanguage();
+  render();
+}
+
+for(const button of document.querySelectorAll<HTMLButtonElement>('button[data-language]')){
+  button.addEventListener('click',()=>switchLanguage(localeFrom(button.dataset.language)));
+}

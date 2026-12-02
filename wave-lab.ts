@@ -10,6 +10,7 @@ type WaveResult=ReturnType<typeof slabExperimentWith>;
 let result:WaveResult|undefined;
 let worker:Worker|undefined;
 let requestId=0;
+let running=false;
 const parameters=()=>inputs.map(input=>Number(input.value));
 
 function draw(){
@@ -50,31 +51,44 @@ function draw(){
 function solve(){
   result=undefined;
   plot.hidden=true;
+  running=true;
   status.textContent=t("正在浏览器中运行 WASM 求解器。");
   try{
     if(!worker){
       worker=new Worker('/wave-worker.js',{type:'module'});
       worker.addEventListener('message',({data}:MessageEvent<{id:number,result:WaveResult}|{id:number,error:string}>)=>{
         if(data.id!==requestId) return;
+        running=false;
         if('error' in data){
           status.textContent=t("WASM 求解失败。 {0}", data.error);
           return;
         }
         result=data.result;
-        const {transmission,reference,dx}=result;
-        status.textContent=t("浏览器 WASM · 透射功率 {0}% · 解析解 {1}% · 相差 {2} 个百分点 · 网格 {3} mm", (transmission*100).toFixed(2), (reference*100).toFixed(2), (Math.abs(transmission-reference)*100).toFixed(2), (dx*1000).toFixed(2));
+        refreshWaveLanguage();
         plot.hidden=false;
         draw();
       });
       worker.addEventListener('error',event=>{
         worker?.terminate();
         worker=undefined;
+        running=false;
         status.textContent=t("无法启动 WASM 求解器。 {0}", event.message);
       });
     }
     worker.postMessage({id:++requestId,parameters:parameters(),locale:currentLocale()});
   }catch(error){
+    running=false;
     status.textContent=t("无法启动 WASM 求解器。 {0}", error instanceof Error?error.message:String(error));
+  }
+}
+
+export function refreshWaveLanguage(){
+  const channel=frequencyPicker.querySelector<HTMLOptionElement>('[data-current-channel]');
+  if(channel) channel.textContent=t("{0} GHz · 当前路由信道", (Number(channel.value)/1000).toFixed(3));
+  if(running) status.textContent=t("正在浏览器中运行 WASM 求解器。");
+  if(result){
+    const {transmission,reference,dx}=result;
+    status.textContent=t("浏览器 WASM · 透射功率 {0}% · 解析解 {1}% · 相差 {2} 个百分点 · 网格 {3} mm", (transmission*100).toFixed(2), (reference*100).toFixed(2), (Math.abs(transmission-reference)*100).toFixed(2), (dx*1000).toFixed(2));
   }
 }
 

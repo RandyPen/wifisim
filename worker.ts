@@ -1,5 +1,4 @@
 import html from './dist/client/index.html' with { type: 'text' };
-import englishHtml from './dist/client/en.html' with { type: 'text' };
 import css from './style.css' with { type: 'text' };
 import js from './dist/client/app.js' with { type: 'text' };
 import benchmark from './benchmark_public.py' with { type: 'text' };
@@ -15,6 +14,7 @@ const wasmBinary=Uint8Array.from(atob(wasmBase64),character=>character.charCodeA
 export default {
   fetch(request:Request){
     const path=new URL(request.url).pathname;
+    if(path==='/en'||path==='/en/') return Response.redirect(new URL('/?lang=en',request.url),308);
     if(path==='/api/reconstruct'||path==='/api/advise'){
       return kimiRequest(request,path==='/api/reconstruct'?'reconstruct':'advise');
     }
@@ -22,7 +22,7 @@ export default {
     if(path==='/slab-fdtd.wasm'){
       return new Response(request.method==='HEAD'?null:wasmBinary,{headers:{'Content-Type':'application/wasm','X-Content-Type-Options':'nosniff'}});
     }
-    const assets:Record<string,[string,string]>={'/':[html,'text/html'],'/en':[englishHtml,'text/html'],'/en/':[englishHtml,'text/html'],
+    const assets:Record<string,[string,string]>={'/':[html,'text/html'],
       '/style.css':[css,'text/css'],'/app.js':[js,'text/javascript'],'/wave-worker.js':[waveWorker,'text/javascript'],
       '/coverage-worker.js':[coverageWorker,'text/javascript'],'/benchmark_public.py':[benchmark,'text/plain'],
       '/slab-fdtd.ts':[slabSource,'text/plain'],'/slab-fdtd-wasm.rs':[wasmSource,'text/plain']};

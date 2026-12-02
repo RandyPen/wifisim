@@ -11,7 +11,7 @@ bun test
 bun run dev
 ```
 
-打开终端显示的本地地址。默认路径 `/` 是简体中文版，`/en` 是英文版。两版共用户型、覆盖计算和 WebAssembly 内核。
+打开终端显示的本地地址。打开 `/` 后可用右上角按钮切换语言。参数 `/?lang=en` 直接打开英文界面，切换会保留当前仿真。
 
 ## 2. 连接 Vercel
 
@@ -29,7 +29,7 @@ bunx vercel@latest deploy --prod
 
 ## 3. 检查预览
 
-1. 打开 `/` 和 `/en`，确认语言切换、楼层选择和设备摆位正常。
+1. 打开 `/`，调整设备位置后切换语言，确认楼层选择和设备摆位保留。
 2. 打开平板透射实验，确认可重算。若 WASM 加载失败，请确认 `/slab-fdtd.wasm` 返回 `application/wasm`。
 3. 打开照片建模，用自己的 Kimi Key 和对应账号地区试一张照片。照片在上传前压缩，应用把请求限制在 4 MB 内，以适配 Vercel Functions 的标准 4.5 MB 上限。
 4. 若 Kimi 任务遇到平台超时，检查项目的 **Fluid Compute** 和函数时长设置。项目为两个 Kimi 函数配置了 100 秒，应用请求超时为 90 秒。
@@ -47,7 +47,7 @@ bun test
 bun run dev
 ```
 
-The local URL printed in your terminal serves Simplified Chinese at `/` and English at `/en`. Both share the same simulation and WASM code.
+Open the local URL printed in your terminal. Switch languages on the same page, or open `/?lang=en` for English.
 
 ## 2. Deploy a preview
 
@@ -65,7 +65,7 @@ Choose your own account scope and project when prompted. The project requires no
 
 ## 3. Verify the preview
 
-1. Visit `/` and `/en`. Switch languages, choose a floor, and move a device.
+1. Visit `/`, move a device, and switch languages. Verify that the selected floor and device placements are preserved.
 2. Open the slab experiment and change a parameter. If it fails to load, check that `/slab-fdtd.wasm` is served as `application/wasm`.
 3. Test one photo using your Kimi API key and its account region. Images are compressed before upload and the app caps requests at 4 MB, below Vercel Functions’ standard 4.5 MB limit.
 4. If a Kimi function times out, check **Fluid Compute** and your plan’s function duration. The project configures a 100-second function duration with a 90-second application timeout.

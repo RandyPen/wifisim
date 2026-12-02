@@ -2,7 +2,7 @@ import {t} from './i18n';
 import type {EvaluationRow,MetricKey} from './validation';
 
 export const metricNames:Record<MetricKey,string>={
-  baseline:t("路径损耗模型"),corrected:t("校准后路径损耗模型"),ray:t("对照模型"),rayCorrected:t("校准后对照模型")
+  baseline:"路径损耗模型",corrected:"校准后路径损耗模型",ray:"对照模型",rayCorrected:"校准后对照模型"
 };
 export const modelColors:Record<MetricKey,string>={
   baseline:'#6f879b',corrected:'#196bd0',ray:'#a74927',rayCorrected:'#ce5e31'

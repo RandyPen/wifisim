@@ -1,19 +1,19 @@
-import {t} from './i18n';
+import {label as localLabel,t} from './i18n';
 export type Point = {x:number,y:number,level?:number,antennaHeight?:number};
 export type Material = 'light'|'brick'|'concrete'|'glass'|'door';
 export type Footprint = {x:number,y:number,w:number,h:number};
 export type Finish = 'oak'|'tile'|'stone';
 export type Room = Footprint & {name:string,finish?:Finish};
-export const furnishings={sofa:t("沙发"),bed:t("床"),table:t("餐桌"),desk:t("书桌"),cabinet:t("橱柜"),island:t("中岛"),rug:t("地毯"),plant:t("盆栽"),chair:t("椅子")} as const;
+export const furnishings={sofa:"沙发",bed:"床",table:"餐桌",desk:"书桌",cabinet:"橱柜",island:"中岛",rug:"地毯",plant:"盆栽",chair:"椅子"} as const;
 export type FurnishingKind=keyof typeof furnishings;
 export type Furnishing=Footprint & {kind:FurnishingKind,rotation?:0|90|180|270,height?:number};
 export type Window={a:Point,b:Point,sill:number,height:number};
-export const finishes:Record<Finish,string>={oak:t("木地板"),tile:t("瓷砖"),stone:t("石材")};
+export const finishes:Record<Finish,string>={oak:"木地板",tile:"瓷砖",stone:"石材"};
 export type DoorMaterial = 'wood'|'glass'|'metal';
 export type SolidMaterial = Exclude<Material,'door'>;
 export type Door = {open:boolean,material:DoorMaterial,height:number,lintel?:SolidMaterial};
 export type Wall = {a:Point,b:Point,material:Material,door?:Door,thickness?:number};
-export const doorMaterialNames:Record<DoorMaterial,string>={wood:t("木门"),glass:t("玻璃门"),metal:t("金属门")};
+export const doorMaterialNames:Record<DoorMaterial,string>={wood:"木门",glass:"玻璃门",metal:"金属门"};
 export const doorOf=(wall:Wall,floorHeight:number):Door=>wall.door??{open:false,material:'wood',height:Math.min(2.05,floorHeight)};
 const doorLosses:Record<DoorMaterial,number[]>={wood:[2,3,4],glass:[2,3,5],metal:[12,18,22]};
 export const doorLoss=(material:DoorMaterial,band:Band)=>doorLosses[material][bandIndex(band)];
@@ -38,19 +38,19 @@ export type UpperFloor = Floor & {name:string,slab:Slab,openings:Footprint[],sta
 export type Scene = Floor & {width:number,depth:number,notes:string[],upperFloors?:UpperFloor[]};
 export const levelOf = (p:Point) => p.level ?? 0;
 export const floorsOf = (scene:Scene):Floor[] => [scene,...(scene.upperFloors ?? [])];
-export const floorName = (scene:Scene,level:number) => level===0?t("1 楼"):scene.upperFloors![level-1].name;
+export const floorName = (scene:Scene,level:number) => level===0?t("1 楼"):localLabel(scene.upperFloors![level-1].name);
 export const contains = (area:Footprint,p:Point) => p.x>=area.x&&p.x<area.x+area.w&&p.y>=area.y&&p.y<area.y+area.h;
 export type Band = 2.4|5|6;
 export type Mode = 'single'|'repeater'|'mesh';
-export const materialNames:Record<Material,string> = {light:t("轻质墙"),brick:t("砖墙"),concrete:t("混凝土"),glass:t("玻璃"),door:t("门洞")};
+export const materialNames:Record<Material,string> = {light:"轻质墙",brick:"砖墙",concrete:"混凝土",glass:"玻璃",door:"门洞"};
 export const defaultScene:Scene = {
   width:12,depth:9,height:2.7,notes:[],
   rooms:[
-    {name:t("客厅"),x:0,y:0,w:6.7,h:5.2},
-    {name:t("书房"),x:0,y:5.2,w:4,h:3.8},
-    {name:t("过道"),x:4,y:5.2,w:2.7,h:3.8},
-    {name:t("卧室"),x:6.7,y:0,w:5.3,h:4.2},
-    {name:t("餐厅"),x:6.7,y:4.2,w:5.3,h:4.8}
+    {name:"客厅",x:0,y:0,w:6.7,h:5.2},
+    {name:"书房",x:0,y:5.2,w:4,h:3.8},
+    {name:"过道",x:4,y:5.2,w:2.7,h:3.8},
+    {name:"卧室",x:6.7,y:0,w:5.3,h:4.2},
+    {name:"餐厅",x:6.7,y:4.2,w:5.3,h:4.8}
   ],
   walls:[
     {a:{x:0,y:5.2},b:{x:3,y:5.2},material:'brick'},

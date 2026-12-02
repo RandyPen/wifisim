@@ -20,3 +20,19 @@ export function translateFor(language:Locale,source:string,...values:unknown[]){
 export function t(source:string,...values:unknown[]){
   return translateFor(locale,source,...values);
 }
+
+export function label(source:string){
+  return locale==='en'&&Object.hasOwn(messages,source)?messages[source]:source;
+}
+
+export function knownLabel(source:string){
+  return Object.hasOwn(messages,source);
+}
+
+export function relabelNotice(value:string,previous:Locale){
+  if(previous==='zh-Hans') return label(value);
+  if(locale==='zh-Hans'){
+    return Object.keys(messages).find(key=>messages[key]===value)??value;
+  }
+  return value;
+}

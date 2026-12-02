@@ -7,6 +7,7 @@
   "outputDirectory": "dist/client",
   "cleanUrls": true,
   "fluid": true,
+  "redirects": [{ "source": "/en", "destination": "/?lang=en", "permanent": true }],
   "functions": {
     "api/*.ts": { "maxDuration": 100 }
   },

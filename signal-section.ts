@@ -1,4 +1,4 @@
-import {t} from './i18n';
+import {label,t} from './i18n';
 import {elevations,floorName,floorsOf,type Point,type Scene} from './radio';
 import type {TracePoint} from './trace-display';
 
@@ -37,7 +37,7 @@ export function drawSectionPlan(canvas:HTMLCanvasElement,scene:Scene,level:numbe
     ctx.strokeStyle='#72869b';ctx.strokeRect(x,y,room.w*scale,room.h*scale);
     if(room.h*scale>25&&room.w*scale>38){
       ctx.textAlign='center';ctx.fillStyle='#324e68';
-      ctx.fillText(room.name,x+room.w*scale/2,y+room.h*scale/2,room.w*scale-6);
+      ctx.fillText(label(room.name),x+room.w*scale/2,y+room.h*scale/2,room.w*scale-6);
     }
   }
   for(const opening of scene.upperFloors?.[level-1]?.openings??[]){
