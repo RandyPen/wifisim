@@ -47,7 +47,6 @@
       <details><summary>射频参数</summary><div id="router-metadata"></div><a id="router-report" target="_blank" rel="noopener noreferrer">功率报告</a><a id="router-gain-report" target="_blank" rel="noopener noreferrer" hidden>天线报告</a><a data-router-spec target="_blank" rel="noopener noreferrer">产品规格</a></details>
       <button type="button" id="show-router" class="quiet" aria-haspopup="dialog">查看 3D 外观</button>
     </div>
-    <label class="example-picker">求解器<select id="grid-solver"><option value="radio-map">网格功率</option><option value="paths">相干多径</option></select></label>
     <details id="doors"><summary>门的设置</summary><div id="door-list" class="door-list"></div></details>
     <details><summary>功率与天线</summary><div class="advanced">
       <label>发射功率 <input id="power" type="number" min="0" max="30" value="20" aria-label="发射功率"> dBm</label>
@@ -75,10 +74,10 @@
     <div id="section-controls" class="section-controls">
       <label id="interior-control"><input type="checkbox" id="interior-toggle" checked> 室内模型</label>
       <label id="volume-control"><input type="checkbox" id="volume-toggle" aria-describedby="volume-status"> 三维信号点云</label>
-      <button type="button" class="quiet" id="volume-alternative" hidden></button>
       <label id="weak-filter"><input type="checkbox" id="weak-only"> 只看弱信号</label>
       <label><input type="checkbox" id="section-toggle" aria-controls="section-panel"> 信号剖面</label>
     </div>
+    <label id="viewer-solver" class="viewer-solver">显示算法 <select id="grid-solver"><option value="radio-map">网格功率（默认）</option><option value="paths">相干多径</option></select></label>
     <p id="volume-status" class="volume-status" hidden></p>
     <div class="viewer-readout"><div id="point-readout" aria-live="polite"></div><button type="button" class="quiet" id="viewer-solve-action" hidden>求解步骤</button></div>
   </div>
@@ -138,8 +137,9 @@
     </ol>
   </details>
   <details class="model-details" id="ray-trace"><summary>Sionna RT 射线追踪</summary>
-    <p>网格功率累加各路径的功率。相干多径保留相位，并在 64 个信道内频点上取平均功率。公寓和 Loft 可用 C7 的 2.4 / 5 GHz，或 AX20、BE550 的 5 GHz 比较两种求解器。</p>
+    <p>网格功率累加各路径的功率。相干多径保留相位，并对信道内 64 个频点的功率取平均。所有示例户型都可用 Archer C7 的 5 GHz 比较这两种算法。</p>
     <div class="trace-actions"><button type="button" class="quiet" id="rt-export">导出场景</button><a class="quiet" href="/run_sionna.py" download="run_sionna.py">下载运行脚本</a><label class="quiet file-label">导入结果<input type="file" id="rt-import" accept=".json,application/json"></label></div>
+    <label class="viewer-solver">计算算法 <select id="run-solver"><option value="radio-map">网格功率（默认）</option><option value="paths">相干多径</option></select></label>
     <code class="trace-command" id="solver-command"></code>
     <div class="trace-actions"><a class="quiet" href="https://github.com/NVlabs/sionna-rt" target="_blank" rel="noopener noreferrer">Sionna RT 源码</a></div>
     <p id="rt-status" class="notice" role="status"></p>

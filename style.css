@@ -48,7 +48,7 @@ dialog{width:min(625px,calc(100% - 24px));max-height:90dvh;border:1px solid #d6e
 }
 .map-status span{max-width:100%;padding:3px 7px;border:1px solid #dce7ed;border-radius:6px;background:#f5f8fa}
 #map-band,#map-mode{white-space:nowrap}
-#solver-status[data-ready=false]{background:#fff4de;border-color:#ead8b3;color:#694b1c}
+.viewer-solver{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;color:#35516a;font-size:13px}
 .viewer-footer{row-gap:5px;padding-block:8px}
 .viewer-readout{flex-basis:100%;min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:5px 9px}
 .volume-status{flex-basis:100%;margin:0;color:#526879;font-size:12px}

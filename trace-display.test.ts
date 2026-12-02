@@ -26,6 +26,7 @@ import catalogApartment from './solver-examples/catalog-apartment.json';
 import catalogLoft from './solver-examples/catalog-loft.json';
 import pathsApartment from './solver-examples/paths-apartment.json';
 import pathsLoft from './solver-examples/paths-loft.json';
+import demoDefaults from './solver-examples/demo-defaults.json';
 
 test('C7 dual-band examples match the certified laboratory radio settings',()=>{
   for(const [house,band,result] of [['apartment',2.4,c7A24],['apartment',5,c7A5],['loft',2.4,c7L24],['loft',5,c7L5]] as const){
@@ -86,5 +87,17 @@ test('both coverage solvers use the same sample locations in the demo scenes',()
       expect(path.points.filter(point=>point.signal!==null)).not.toHaveLength(0);
       expect(()=>parseTrace({...run,bandwidthMHz:undefined},scene,run.sceneId,'test')).toThrow();
     }
+  }
+});
+
+test('every remaining demo has both solvers available at the default configuration',()=>{
+  for(const [home,runs] of Object.entries(demoDefaults)){
+    const {scene,main}=examples[home];
+    const {sceneId}=rayTracePackage(scene,main,5,20,undefined,archerC7.id);
+    const [map,paths]=runs.map(run=>parseTrace(run,scene,sceneId,'test'));
+    expect(map.solver).toBe('radio-map');
+    expect(paths.solver).toBe('paths');
+    expect(map.points.length).toBeGreaterThan(100);
+    expect(paths.points.map(({point,z})=>[point.x,point.y,z])).toEqual(map.points.map(({point,z})=>[point.x,point.y,z]));
   }
 });

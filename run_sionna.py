@@ -117,14 +117,18 @@ def exact_predictions(scene, content, output, samples):
 
 def grid_positions(content, step, heights):
     width, depth = content["bounds"]
+    columns, rows = math.ceil(width / step), math.ceil(depth / step)
+    # Match RadioMapSolver's centered, padded grid when a dimension is not a multiple of the step.
+    first_x = (width - (columns - 1) * step) / 2
+    first_y = (depth - (rows - 1) * step) / 2
     for floor in content["levels"]:
         for offset in heights:
             if offset >= floor["height"]:
                 continue
-            for row in range(math.ceil(depth / step)):
-                y = (row + 0.5) * step
-                for col in range(math.ceil(width / step)):
-                    x = (col + 0.5) * step
+            for row in range(rows):
+                y = first_y + row * step
+                for col in range(columns):
+                    x = first_x + col * step
                     if any(room["x"] <= x < room["x"] + room["w"] and
                            room["y"] <= y < room["y"] + room["h"] for room in floor["rooms"]):
                         yield floor["name"], (x, y, floor["elevation"] + offset)

@@ -19,7 +19,9 @@ import catalogApartment from './solver-examples/catalog-apartment.json';
 import catalogLoft from './solver-examples/catalog-loft.json';
 import pathsApartment from './solver-examples/paths-apartment.json';
 import pathsLoft from './solver-examples/paths-loft.json';
+import demoDefaults from './solver-examples/demo-defaults.json';
 const exampleTraces:Record<string,{sceneId:string,solver?:string}[]>={
+  ...demoDefaults,
   apartment:[apartmentTrace,c7Apartment24,c7Apartment5,...catalogApartment,...pathsApartment],
   loft:[loftTrace,c7Loft24,c7Loft5,...catalogLoft,...pathsLoft]
 };
@@ -64,6 +66,7 @@ let floorHeat: HeatCell[][]=[];
 let traceResult:TraceResult|undefined;
 let gridSolver:GridSolver='radio-map';
 const gridSolverPicker=el<HTMLSelectElement>('grid-solver');
+const runSolverPicker=el<HTMLSelectElement>('run-solver');
 const importedTraces=new Map<GridSolver,TraceResult>();
 const frequencyDefaults:Record<Band,number>={2.4:2412,5:5180,6:5975};
 let experiment:{sceneId:string,source:string,synthetic:boolean,measurements:Measurement[],frequencyMHz:number,bandwidthMHz:number,rays?:Packet[],method?:unknown}|undefined;
@@ -572,7 +575,18 @@ function render(){
   const options=exampleTraces[example];
   const id=traceResult||options||experiment||importedTraces.size?currentPackage().sceneId:undefined;
   for(const [solver,imported] of importedTraces) if(imported.sceneId!==id) importedTraces.delete(solver);
-  const bundled=options?.find(item=>item.sceneId===id&&(item.solver??'radio-map')===gridSolver);
+  const bundledFor=(solver:GridSolver)=>options?.find(item=>item.sceneId===id&&(item.solver??'radio-map')===solver);
+  const hasResult=(solver:GridSolver)=>Boolean(importedTraces.has(solver)||bundledFor(solver));
+  if(!hasResult(gridSolver)) gridSolver=hasResult('paths')&&!hasResult('radio-map')?'paths':'radio-map';
+  for(const option of gridSolverPicker.options){
+    option.disabled=!hasResult(option.value as GridSolver);
+    option.textContent=option.value==='radio-map'?'网格功率（默认）':'相干多径';
+    if(option.disabled) option.textContent+=' · 无结果';
+  }
+  gridSolverPicker.value=gridSolver;
+  gridSolverPicker.disabled=mode!=='single';
+  el('viewer-solver').hidden=mode!=='single'||!hasResult(gridSolver);
+  const bundled=bundledFor(gridSolver);
   if(traceResult&&traceResult.sceneId!==id){
     traceResult=undefined;
   }
@@ -581,7 +595,7 @@ function render(){
   else if(!traceResult||traceResult.solver!==gridSolver){
     traceResult=bundled?parseTrace(bundled,scene,bundled.sceneId,'预先求解示例'):undefined;
   }
-  el('solver-command').textContent=`python run_sionna.py wifisim-sionna.json --grid-solver ${gridSolver} --json wifisim-rt-result.json`;
+  renderSolverCommand();
   el('rt-status').textContent=traceResult
     ? `${solverNames[gridSolver]} · ${traceResult.source} · ${traceResult.step} m 网格${traceResult.bandwidthMHz?` · ${traceResult.bandwidthMHz} MHz 带宽`:''}`
     : '运行命令后导入结果。';
@@ -610,22 +624,15 @@ function render(){
   floorHeat=[];
   const hasVolume=Boolean(trace?.points.some(point=>point.signal!==null));
   volumeToggle.disabled=!hasVolume;
-  const alternate:GridSolver=gridSolver==='radio-map'?'paths':'radio-map';
-  const alternateAvailable=mode==='single'&&!trace&&Boolean(importedTraces.get(alternate)||options?.some(item=>
-    item.sceneId===id&&(item.solver??'radio-map')===alternate));
-  const alternative=el<HTMLButtonElement>('volume-alternative');
-  alternative.hidden=!alternateAvailable;
-  alternative.dataset.solver=alternate;
-  alternative.textContent=alternate==='radio-map'?'用网格功率看点云':'用相干多径看点云';
   const volumeStatus=el('volume-status');
-  volumeStatus.textContent=hasVolume||mode!=='single'?'':trace?'结果中没有可显示的信号点。':'当前配置尚无点云结果。';
+  volumeStatus.textContent=trace&&!hasVolume?'结果中没有可显示的信号点。':'';
   volumeStatus.hidden=!volumeStatus.textContent;
   const sectionToggle=el<HTMLInputElement>('section-toggle');
   sectionToggle.disabled=!trace;sectionToggle.title=trace?'':'当前方案需要先求解覆盖。';
   const solverStatus=el('solver-status');
-  const solverText=trace?`${solverNames[trace.solver]} · ${trace.source}`:'待求解';
+  const solverText=trace?`${solverNames[trace.solver]} · ${trace.source}`:'';
   if(solverStatus.textContent!==solverText) solverStatus.textContent=solverText;
-  solverStatus.dataset.ready=String(Boolean(trace));
+  solverStatus.hidden=!trace;
   el('viewer-solve-action').hidden=Boolean(trace)||mode!=='single';
   el('source').lastChild!.textContent=' '+origin;
   const floor=floorsOf(scene)[floorLevel], floorCount=floorPicker.options.length;
@@ -665,7 +672,7 @@ function render(){
   const readout=trace
     ? whole?(sectionEnabled?'紫色虚线是当前切线。':volumeEnabled?(weakOnly&&!trace.points.some(point=>point.signal!==null&&point.signal<target)?'没有低于门槛的采样点。取消「只看弱信号」可查看全部。':'三维采样点 · 拖动旋转'):'')
       : room?local?.signal!=null?`${room.name} · 最近采样点 ${db(local.signal)}`:`${room.name}附近无信号结果`:'点房间查看信号'
-    : mode==='single'?'导入结果后显示覆盖图。':'接入与回程待联合求解。';
+    : '';
   el('point-readout').textContent=whole&&validationOverlay&&experiment?(experiment.synthetic?'合成数据 · ':'实测留出点 · ')+metricNames[evaluationModel]+'误差 · 拖动旋转':readout;
   traceSummary=trace?summarizeTrace(trace,scene,target):[];
   const totals=traceSummary.reduce((sum,row)=>({good:sum.good+row.good,total:sum.total+row.total,missing:sum.missing+row.missing}),{good:0,total:0,missing:0});
@@ -677,8 +684,8 @@ function render(){
     mainMetric.textContent=`${totals.good}/${totals.total} 个预测采样点达标`;
     detail.textContent=`低于门槛 ${totals.total-totals.good-totals.missing} 点 · 无结果 ${totals.missing} 点`;
   }else{
-    mainMetric.textContent=trace?'请用新版结果统计覆盖':mode==='single'?'当前配置待求解':'接入与回程待联合求解';
-    detail.textContent=trace?'主图仍可查看已有样点。':mode==='single'?'运行求解脚本并导入结果。':'';
+    mainMetric.textContent=trace?'请用新版结果统计覆盖':mode==='single'?'导入覆盖结果':'此方案仅显示设备摆位';
+    detail.textContent=trace?'主图仍可查看已有样点。':mode==='single'?'打开「求解步骤」获取导入方式。':'当前版本支持单路由的覆盖仿真。';
   }
   result.append(mainMetric);if(detail.textContent) result.append(detail);
   el('result-grid').replaceChildren(result);
@@ -698,7 +705,7 @@ function render(){
   el('method').hidden=!trace?.complete;
   el('method').textContent='按最接近离地 1.15 m 的采样面统计。中位数和余量仅使用有结果的采样点。';
   el('science-input').textContent=`户型来源 · ${origin}`;
-  el('science-solver').textContent=trace?`${solverNames[trace.solver]} · ${trace.step} m 网格 · ${trace.source}`:'当前配置待求解';
+  el('science-solver').textContent=trace?`${solverNames[trace.solver]} · ${trace.step} m 网格 · ${trace.source}`:'可导出场景和射频参数';
   el('science-validation').textContent=experiment?(experiment.synthetic?'当前使用合成数据':'已导入本宅实测'):'尚无本宅实测';
   renderValidation();
   draw();
@@ -921,6 +928,7 @@ function loadExample(id:string){
   const entry=examples[id];
   if(!entry) return;
   scene=structuredClone(entry.scene);example=id;origin=entry.name;
+  gridSolver='radio-map';
   floorLevel=0;view='building';mapTool='probe';
   sectionEnabled=false;cutLocation=undefined;
   main=entry.main;relay=entry.relay;probe=entry.probe;
@@ -967,6 +975,10 @@ routerPicker.addEventListener('change',()=>{
   render();
 });
 gridSolverPicker.addEventListener('change',()=>{gridSolver=gridSolverPicker.value as GridSolver;render();});
+function renderSolverCommand(){
+  el('solver-command').textContent=`python run_sionna.py wifisim-sionna.json --grid-solver ${runSolverPicker.value} --json wifisim-rt-result.json`;
+}
+runSolverPicker.addEventListener('change',renderSolverCommand);
 grouped(modes,'mode',v=>mode=v as Mode);
 grouped(views,'view',v=>view=v);
 grouped(mapTools,'tool',v=>{
@@ -1069,13 +1081,6 @@ el<HTMLInputElement>('volume-toggle').addEventListener('change',event=>{
   if(volumeEnabled) openVolume();
   render();
 });
-el<HTMLButtonElement>('volume-alternative').addEventListener('click',event=>{
-  const button=event.currentTarget as HTMLButtonElement;
-  if(button.hidden) return;
-  gridSolver=button.dataset.solver as GridSolver;gridSolverPicker.value=gridSolver;
-  openVolume();
-  render();
-});
 el<HTMLInputElement>('interior-toggle').addEventListener('change',event=>{
   interiorView=(event.currentTarget as HTMLInputElement).checked;validationOverlay=false;
   if(interiorView){sectionEnabled=false;volumeEnabled=false;}
@@ -1166,7 +1171,7 @@ el('coverage-floors').addEventListener('click',event=>{
 });
 el('reset').addEventListener('click',()=>{
   band=5;mode='single';power=20;target=-67;antenna={...defaultAntenna};
-  gridSolver='radio-map';gridSolverPicker.value=gridSolver;
+  gridSolver='radio-map';runSolverPicker.value='radio-map';
   device=archerC7.id;el<HTMLSelectElement>('router-profile').value=device;
   el<HTMLSelectElement>('antenna').value='iso';el<HTMLInputElement>('antenna-azimuth').value='0';el<HTMLInputElement>('antenna-tilt').value='0';
   el<HTMLInputElement>('power').value='20';el<HTMLInputElement>('target').value='-67';
