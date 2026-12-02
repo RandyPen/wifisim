@@ -125,6 +125,9 @@ select:disabled{--select-caret:#718598;cursor:default;background-color:#f2f5f8;c
 
 .results .result-grid{grid-template-columns:minmax(0,1fr)}
 .coverage-total strong{display:block;color:#164b77;font-size:clamp(17px,2.1vw,23px);margin-bottom:4px}
+.trace-steps{display:grid;gap:8px;padding-inline-start:22px;font-size:13px;line-height:1.6}
+.trace-steps .quiet{display:inline-flex;align-items:center;text-decoration:none}
+#local-solver-status{align-self:center;font-size:13px}
 .coverage-floors,.science-stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px;margin:9px 0 0}
 .coverage-floor{min-width:0;display:grid;gap:4px;text-align:start;border:1px solid #dce7ee;border-radius:9px;background:#f7fafc;color:#254963;padding:10px 12px;font-size:13px}
 .coverage-floor:hover{background:#eaf3ff;border-color:#8da9bf}

@@ -142,10 +142,14 @@
   </details>
   <details class="model-details" id="ray-trace"><summary>Sionna RT 射线追踪</summary>
     <p>网格功率累加各路径的功率。相干多径保留相位，并对信道内 64 个频点的功率取平均。所有示例户型都可用 Archer C7 的 5 GHz 比较这两种算法。</p>
-    <div class="trace-actions"><button type="button" class="quiet" id="rt-export">导出场景</button><a class="quiet" href="/run_sionna.py" download="run_sionna.py">下载运行脚本</a><label class="quiet file-label">导入结果<input type="file" id="rt-import" accept=".json,application/json"></label></div>
     <label class="viewer-solver">计算算法 <select id="run-solver"><option value="radio-map">网格功率（默认）</option><option value="paths">相干多径</option></select></label>
-    <code class="trace-command" id="solver-command"></code>
-    <div class="trace-actions"><a class="quiet" href="https://github.com/NVlabs/sionna-rt" target="_blank" rel="noopener noreferrer">Sionna RT 源码</a></div>
+    <div class="trace-actions"><button type="button" class="primary" id="run-local" hidden>在本机计算</button><span id="local-solver-status" role="status" hidden></span></div>
+    <ol class="trace-steps">
+      <li><button type="button" class="quiet" id="rt-export">下载场景</button> 和 <a class="quiet" href="/run_sionna.py" download="run_sionna.py">下载脚本</a></li>
+      <li>把两个文件放进同一目录，在安装 Sionna RT 2.2 的电脑上运行。<code class="trace-command" id="solver-command"></code></li>
+      <li><label class="quiet file-label">导入结果<input type="file" id="rt-import" accept=".json,application/json"></label> 选择生成的 <code>wifisim-rt-result.json</code>。</li>
+    </ol>
+    <div class="trace-actions"><a class="quiet" href="https://nvlabs.github.io/sionna/installation.html" target="_blank" rel="noopener noreferrer">安装说明</a><a class="quiet" href="https://github.com/NVlabs/sionna-rt" target="_blank" rel="noopener noreferrer">Sionna RT 源码</a></div>
     <p id="rt-status" class="notice" role="status"></p>
   </details>
   <details class="model-details" id="wave-lab"><summary>电磁波实验 · Yee FDTD 与解析解</summary>

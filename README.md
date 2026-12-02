@@ -37,6 +37,10 @@ pip install 'sionna-rt==2.2.0'
 python run_sionna.py wifisim-sionna.json --json wifisim-rt-result.json
 ```
 
+五个示例户型与六款产品支持的全部频段已内置 70 组默认网格功率结果，按各示例的初始主路由位置、门状态和天线设置匹配。自定义户型与摆位可导出场景、运行同一脚本，再把 JSON 导回网页。
+
+在项目目录运行本地网页时，也可直接由浏览器触发本机 Sionna RT。将 `WIFISIM_SOLVER_PYTHON` 指向已安装 Sionna RT 的 Python 可执行文件，按需配置 LLVM 或 CUDA，然后运行 `bun run dev`。打开终端显示的 `127.0.0.1` 地址，在「求解步骤」中选择算法并点击「在本机计算」。本机服务只监听回环地址，站点版本提供导出和导入。
+
 脚本对每一层按默认 0.55、1.15 和 1.8 米接收高度做追踪，并输出 RSS CSV。网站可以导入对应的 JSON，显示主路由的三维追踪点云。它用场景标识核对几何、频段、位置和功率。主界面显示匹配的 Sionna RT 样点及其达标计数。无线中继和 Mesh 的接入与回程仍需联合求解。快速模型仅保留在科学验证对照。射线追踪场景将建筑面和门窗赋予 ITU 材料与厚度，外墙及顶板参数为假设，装饰家具、踏步和栏杆用于展示。
 
 「三维覆盖求解器」可切换 [RadioMapSolver 的网格功率估计](https://nvlabs.github.io/sionna/rt/api/radio_map_solvers.html) 与 PathSolver 的相干多径估计。后者在每个网格中心读取信道频响并平均 64 个频点的线性功率。两者的空间统计口径与多径处理不同。使用 `--grid-solver paths` 导出后者的网格结果，使用 `--grid-solver radio-map` 复现默认网格结果。两种模式均支持场景导出与结果导入，预计算结果以 0.5 m 网格和 120000 发射样本生成。Sionna RT 采用 Apache-2.0 许可证。

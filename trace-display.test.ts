@@ -27,6 +27,7 @@ import catalogLoft from './solver-examples/catalog-loft.json';
 import pathsApartment from './solver-examples/paths-apartment.json';
 import pathsLoft from './solver-examples/paths-loft.json';
 import demoDefaults from './solver-examples/demo-defaults.json';
+import {exampleTraces} from './example-traces';
 
 test('C7 dual-band examples match the certified laboratory radio settings',()=>{
   for(const [house,band,result] of [['apartment',2.4,c7A24],['apartment',5,c7A5],['loft',2.4,c7L24],['loft',5,c7L5]] as const){
@@ -99,5 +100,18 @@ test('every remaining demo has both solvers available at the default configurati
     expect(paths.solver).toBe('paths');
     expect(map.points.length).toBeGreaterThan(100);
     expect(paths.points.map(({point,z})=>[point.x,point.y,z])).toEqual(map.points.map(({point,z})=>[point.x,point.y,z]));
+  }
+});
+
+test('every example, stock router and supported band has a default coverage run',()=>{
+  for(const [home,{scene,main}] of Object.entries(examples)){
+    for(const router of routerProfiles) for(const band of [2.4,5,6] as const){
+      if(!router.channels[band]) continue;
+      const {sceneId}=rayTracePackage(scene,main,band,20,undefined,router.id);
+      const matches=exampleTraces[home].filter(run=>run.sceneId===sceneId&&(run.solver??'radio-map')==='radio-map');
+      expect(matches).toHaveLength(1);
+      const trace=parseTrace(matches[0],scene,sceneId,'test');
+      expect(trace.complete&&trace.points.some(point=>point.signal!==null)).toBe(true);
+    }
   }
 });

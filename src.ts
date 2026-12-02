@@ -9,22 +9,7 @@ import {parseTrace,solverNames,traceFloor,summarizeTrace,type GridSolver,type Tr
 import './wave-lab';
 import {drawSectionPlan,drawSignalSection,signalSection,type CutAxis,type SignalSection} from './signal-section';
 import {antennaHeight,compatibleCandidate,fitsNode,onFloor,parsePlacement,placementTarget,samePosition,type Candidate,type Placement,type PlacementDevice,type PlacementPlan,type PlacementRule} from './placement';
-import apartmentTrace from './solver-examples/apartment-5ghz.json';
-import loftTrace from './solver-examples/loft-5ghz.json';
-import c7Apartment24 from './solver-examples/c7-apartment-24ghz.json';
-import c7Apartment5 from './solver-examples/c7-apartment-5ghz.json';
-import c7Loft24 from './solver-examples/c7-loft-24ghz.json';
-import c7Loft5 from './solver-examples/c7-loft-5ghz.json';
-import catalogApartment from './solver-examples/catalog-apartment.json';
-import catalogLoft from './solver-examples/catalog-loft.json';
-import pathsApartment from './solver-examples/paths-apartment.json';
-import pathsLoft from './solver-examples/paths-loft.json';
-import demoDefaults from './solver-examples/demo-defaults.json';
-const exampleTraces:Record<string,{sceneId:string,solver?:string}[]>={
-  ...demoDefaults,
-  apartment:[apartmentTrace,c7Apartment24,c7Apartment5,...catalogApartment,...pathsApartment],
-  loft:[loftTrace,c7Loft24,c7Loft5,...catalogLoft,...pathsLoft]
-};
+import {exampleTraces} from './example-traces';
 import {csvHeader,parseMeasurements,sampleMeasurements,fitAndEvaluate,stats,validationReference,parsePredictions,type MetricKey,type Measurement,type EvaluationRow,type Packet} from './validation';
 import {chart,metricNames,modelColors} from './validation-chart';
 import publicBenchmark from './public-baseline.json';
@@ -1230,18 +1215,43 @@ el('rt-export').addEventListener('click',()=>{
   saveJson(currentPackage(),'wifisim-sionna.json');
   el('rt-status').textContent='已导出当前频段和主路由。默认外墙、楼板与天线参数需按实测核对。';
 });
+function showCalculatedTrace(data:unknown,source:string){
+  const trace=parseTrace(data,scene,currentPackage().sceneId,source);
+  gridSolver=trace.solver;importedTraces.set(gridSolver,trace);
+  openVolume();weakOnly=false;render();
+  el('viewport').scrollIntoView({block:'center'});
+}
 el<HTMLInputElement>('rt-import').addEventListener('change',async event=>{
   const input=event.currentTarget as HTMLInputElement,file=input.files?.[0];
   input.value='';
   if(!file) return;
   try{
     if(file.size>18*1024*1024) throw new Error('请使用较粗的采样间距重新生成，结果须小于 18 MB。');
-    const imported=parseTrace(JSON.parse(await file.text()),scene,currentPackage().sceneId,'导入结果');
-    gridSolver=imported.solver;gridSolverPicker.value=gridSolver;importedTraces.set(gridSolver,imported);
-    view='building';interiorView=false;sectionEnabled=false;volumeEnabled=true;weakOnly=false;
-    render();
-    el('viewport').scrollIntoView({block:'center'});
+    showCalculatedTrace(JSON.parse(await file.text()),'导入结果');
   }catch(error){el('rt-status').textContent=error instanceof Error?error.message:'无法导入射线追踪结果。';}
+});
+const localSolve=el<HTMLButtonElement>('run-local'),localSolverStatus=el('local-solver-status');
+async function detectLocalSolver(){
+  if(location.hostname!=='127.0.0.1') return;
+  const response=await fetch('/api/local-solver');
+  if(response.status===404) return;
+  if(!response.ok||(await response.json()).available!==true) throw new Error('无法检查本机求解服务。');
+  localSolve.hidden=false;
+}
+detectLocalSolver().catch(error=>{localSolverStatus.textContent=String(error);localSolverStatus.hidden=false;});
+localSolve.addEventListener('click',async()=>{
+  const pack=currentPackage();
+  localSolve.disabled=true;localSolverStatus.hidden=false;localSolverStatus.textContent='Sionna RT 正在本机计算。';
+  try{
+    const response=await fetch('/api/local-solver',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({scene:pack,solver:runSolverPicker.value})});
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error);
+    if(currentPackage().sceneId!==pack.sceneId) throw new Error('配置已变更，请用当前设置重新计算。');
+    showCalculatedTrace(data,'本机计算');
+    localSolverStatus.textContent='已载入本机计算结果。';
+  }catch(error){localSolverStatus.textContent=error instanceof Error?error.message:'本机求解失败。';}
+  finally{localSolve.disabled=false;}
 });
 for(const button of document.querySelectorAll<HTMLButtonElement>('[data-close]')) button.addEventListener('click',()=>el<HTMLDialogElement>(button.dataset.close!).close());
 const routerDialog=el<HTMLDialogElement>('router-dialog'),routerCanvas=el<HTMLCanvasElement>('router-canvas');

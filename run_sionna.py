@@ -156,6 +156,7 @@ def main():
     parser.add_argument("--samples", type=int, default=1_000_000)
     parser.add_argument("--step", type=float, default=0.3)
     parser.add_argument("--grid-solver", choices=["radio-map", "paths"], default="radio-map")
+    parser.add_argument("--threads", type=int, help="limit the number of LLVM worker threads")
     args = parser.parse_args()
     content = json.loads(args.scene.read_text(encoding="utf-8"))
     if content.get("format") != "wifisim-sionna-v1" or content.get("lengthUnit") != "m":
@@ -164,6 +165,11 @@ def main():
         parser.error("Export a validation bundle containing measurement coordinates.")
     if args.samples < 100 or args.step <= 0 or any(z <= 0 for z in args.heights):
         parser.error("Use at least 100 samples, a positive grid step, and positive heights.")
+    if args.threads is not None:
+        if args.threads < 1:
+            parser.error("Use at least one LLVM worker thread.")
+        import drjit
+        drjit.set_thread_count(args.threads)
     import numpy as np
     from sionna.rt import RadioMapSolver, Transmitter, load_scene
     display_points = []
