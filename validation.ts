@@ -50,10 +50,11 @@ export function sampleMeasurements(scene:Scene,ap:Point,band:Band,power:number){
   return lines.join('\n');
 }
 
-export function fitAndEvaluate(rows:Measurement[],scene:Scene,ap:Point,band:Band,power:number,predictions?:Packet[],frequencyMHz=band*1000):EvaluationRow[]{
+export function fitAndEvaluate(rows:Measurement[],scene:Scene,ap:Point,band:Band,power:number,predictions?:Packet[],frequencyMHz=band*1000,
+  predict=(point:Point)=>estimate(scene,ap,point,band,power,frequencyMHz/1000)):EvaluationRow[]{
   const rays=new Map(predictions?.map(item=>[item.index,item.value])??[]);
   const drafted=rows.map((entry,index)=>{
-    const baseline=estimate(scene,ap,entry.point,band,power,frequencyMHz/1000),signal=rays.get(index);
+    const baseline=predict(entry.point),signal=rays.get(index);
     return {...entry,index,baseline,corrected:baseline,ray:signal??undefined,rayCorrected:undefined as number|undefined};
   });
   for(const [model,output] of [['baseline','corrected'],['ray','rayCorrected']] as const){

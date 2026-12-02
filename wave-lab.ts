@@ -1,10 +1,15 @@
-import {slabExperiment} from './slab-fdtd';
+import type {slabExperimentWith} from './slab-fdtd';
 
 const lab=document.querySelector<HTMLDetailsElement>('#wave-lab')!;
 const plot=lab.querySelector<HTMLCanvasElement>('#wave-plot')!;
 const status=lab.querySelector<HTMLElement>('#wave-result')!;
-const inputs=[...lab.querySelectorAll('select')];
-let result:ReturnType<typeof slabExperiment>|undefined;
+const inputs=[...lab.querySelectorAll<HTMLSelectElement>('[data-wave-input]')];
+const frequencyPicker=lab.querySelector<HTMLSelectElement>('#wave-frequency')!;
+type WaveResult=ReturnType<typeof slabExperimentWith>;
+let result:WaveResult|undefined;
+let worker:Worker|undefined;
+let requestId=0;
+const parameters=()=>inputs.map(input=>Number(input.value));
 
 function draw(){
   if(!result||!lab.open) return;
@@ -42,11 +47,52 @@ function draw(){
 }
 
 function solve(){
-  const [frequency,epsilon,thickness,resolution]=inputs.map(input=>Number(input.value));
-  result=slabExperiment(frequency,epsilon,thickness,resolution);
-  const {transmission,reference,dx}=result;
-  status.textContent=`FDTD 透射功率 ${(transmission*100).toFixed(2)}% · 解析解 ${(reference*100).toFixed(2)}% · 相差 ${(Math.abs(transmission-reference)*100).toFixed(2)} 个百分点 · 网格 ${(dx*1000).toFixed(2)} mm`;
-  draw();
+  result=undefined;
+  plot.hidden=true;
+  status.textContent='正在浏览器中运行 WASM 求解器。';
+  try{
+    if(!worker){
+      worker=new Worker('/wave-worker.js',{type:'module'});
+      worker.addEventListener('message',({data}:MessageEvent<{id:number,result:WaveResult}|{id:number,error:string}>)=>{
+        if(data.id!==requestId) return;
+        if('error' in data){
+          status.textContent=`WASM 求解失败。 ${data.error}`;
+          return;
+        }
+        result=data.result;
+        const {transmission,reference,dx}=result;
+        status.textContent=`浏览器 WASM · 透射功率 ${(transmission*100).toFixed(2)}% · 解析解 ${(reference*100).toFixed(2)}% · 相差 ${(Math.abs(transmission-reference)*100).toFixed(2)} 个百分点 · 网格 ${(dx*1000).toFixed(2)} mm`;
+        plot.hidden=false;
+        draw();
+      });
+      worker.addEventListener('error',event=>{
+        worker?.terminate();
+        worker=undefined;
+        status.textContent=`无法启动 WASM 求解器。 ${event.message}`;
+      });
+    }
+    worker.postMessage({id:++requestId,parameters:parameters()});
+  }catch(error){
+    status.textContent=`无法启动 WASM 求解器。 ${error instanceof Error?error.message:String(error)}`;
+  }
+}
+
+export function openWaveLab(){
+  lab.open=true;
+  lab.scrollIntoView({block:'start'});
+  lab.querySelector('summary')?.focus({preventScroll:true});
+}
+
+export function useWaveFrequency(frequencyMHz:number){
+  const value=String(frequencyMHz);
+  frequencyPicker.querySelector('[data-current-channel]')?.remove();
+  if(!Array.from(frequencyPicker.options).some(option=>option.value===value)){
+    const option=new Option(`${(frequencyMHz/1000).toFixed(3)} GHz · 当前路由信道`,value);
+    option.dataset.currentChannel='';
+    frequencyPicker.add(option);
+  }
+  frequencyPicker.value=value;
+  solve();
 }
 
 lab.addEventListener('toggle',()=>{if(lab.open&&!result) solve();});

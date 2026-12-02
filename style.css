@@ -138,3 +138,14 @@ select:disabled{--select-caret:#718598;cursor:default;background-color:#f2f5f8;c
 .science-stages a{display:inline-flex;text-decoration:none;align-items:center}
 .validation-overview{margin:12px 0;color:#35516a;font-size:13px}
 #validation-details{margin-bottom:10px}
+
+.simulation-flow{margin-bottom:20px}
+.simulation-flow ol{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;list-style:none;margin:0;padding:0;overflow:hidden}
+.simulation-flow li{min-width:0;padding:13px 14px;background:#fff}
+.flow-title{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:750;text-decoration:none}
+a.flow-title:hover{text-decoration:underline}
+.simulation-flow p{font-size:12px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere;margin:6px 0 0}
+.simulation-flow button{margin:7px 5px 0 0;padding:6px 9px;min-height:33px;font-size:12px}
+#floor-plan,#wifi-setup,#wave-lab{scroll-margin-top:14px}
+@media(max-width:560px){.simulation-flow ol{grid-template-columns:repeat(2,minmax(0,1fr))}.simulation-flow li:last-child{grid-column:1/-1}}
+@media(max-width:400px){.simulation-flow li{padding:10px}.flow-title{font-size:13px}}

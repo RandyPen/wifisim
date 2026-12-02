@@ -29,14 +29,16 @@ export async function kimiRequest(request:Request, action:'reconstruct'|'advise'
   if(typeof input.description!=='string'||input.description.length>1000) return fail('说明须在 1000 字以内。',400);
   if(action==='reconstruct'&&(!Array.isArray(input.photos)||!input.photos.length||input.photos.length>6||input.photos.some(p=>typeof p!=='string'||!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(p)))) return fail('请提交 1–6 张浏览器可解码的照片。',400);
   const isFloorName=(n:unknown)=>typeof n==='string'&&n.length>0&&n.length<=50;
-  const radio=input.radio as {band:number,target:number,source?:string,floors?:{name:string,good:number,total:number,missing:number}[]}|undefined;
+  const radio=input.radio as {band:number,target:number,source?:string,mode?:string,upstreamDbm?:number|null,floors?:{name:string,good:number,total:number,missing:number}[]}|undefined;
   if(action==='advise'&&(
     !radio||![2.4,5,6].includes(radio.band)||!Number.isFinite(radio.target)||radio.target < -90||radio.target > -40||
     !Array.isArray(radio.floors)||radio.floors.length>4||
     radio.floors.some(f=>!f||!isFloorName(f.name)||![f.good,f.total,f.missing].every(n=>Number.isInteger(n)&&n>=0)||f.good+f.missing>f.total)||
+    (radio.mode!==undefined&&!['single','repeater','mesh'].includes(radio.mode))||
+    (radio.upstreamDbm!=null&&!Number.isFinite(radio.upstreamDbm))||
     (radio.source!==undefined&&!isFloorName(radio.source))||!isFloorName(input.mainFloor)||!isFloorName(input.nodeFloor)
-  )) return fail('射线追踪摘要格式无效。',400);
-  const system=action==='reconstruct'?reconstructionPrompt:'你是家庭 WiFi 采购顾问。依据用户需求给出应核对的设备规格、摆放与实测建议。提供的射线追踪是主路由单发射机样点统计，不能推知 Mesh、中继、无线回程或吞吐。若无有效射线追踪数据，请只给核对清单和测量建议。不要编造产品、价格或实测信息。输出 JSON 对象 {"advice":"至多 400 字，使用短段落"}。';
+  )) return fail('覆盖摘要格式无效。',400);
+  const system=action==='reconstruct'?reconstructionPrompt:'你是家庭 WiFi 采购顾问。依据用户需求给出应核对的设备规格、摆放与实测建议。覆盖统计和无线回程都是室内路径损耗模型的预测，回程门槛为 −75 dBm。结果无法推知吞吐、干扰或漫游。若无有效预测，请给核对清单和测量建议。不要编造产品、价格或实测信息。输出 JSON 对象 {"advice":"至多 400 字，使用短段落"}。';
   const prompt=action==='reconstruct'
     ? [{type:'text',text:'用户提供的尺寸和方向备注（可为空）：'+input.description},...(input.photos as string[]).map(url=>({type:'image_url',image_url:{url}}))]
     : [{type:'text',text:JSON.stringify({needs:input.description,radio,routerFloor:input.mainFloor,nodeFloor:input.nodeFloor})}];

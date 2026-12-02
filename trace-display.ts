@@ -29,14 +29,14 @@ export function parseTrace(data:unknown,scene:Scene,sceneId:string,source:string
   const xs=[...new Set(points.map(p=>p.point.x))].sort((a,b)=>a-b);
   return {sceneId,step:complete?file.step!:xs.length>1?xs[1]-xs[0]:.3,complete,points,source,solver,bandwidthMHz:file.bandwidthMHz};
 }
-export function traceFloor(result:TraceResult,scene:Scene,level:number){
+export function traceFloor(result:{points:TracePoint[]},scene:Scene,level:number){
   const points=result.points.filter(entry=>entry.point.level===level);
   if(!points.length) return [];
   const target=elevations(scene)[level]+1.15;
   const selected=points.reduce((a,b)=>Math.abs(a.z-target)<=Math.abs(b.z-target)?a:b);
   return points.filter(row=>row.z===selected.z);
 }
-export function summarizeTrace(result:TraceResult,scene:Scene,target:number){
+export function summarizeTrace(result:{points:TracePoint[]},scene:Scene,target:number){
   return elevations(scene).slice(0,-1).map((_,level)=>{
     const points=traceFloor(result,scene,level);
     const good=points.filter(row=>row.signal!==null&&row.signal>=target).length;

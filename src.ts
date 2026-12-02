@@ -2,15 +2,15 @@ import {parseScene,materialNames,floorsOf,floorName,levelOf,contains,elevations,
 import {examples} from './examples';
 import {buildingCamera} from './camera';
 import {edgesOf,stairTread} from './structure';
-import {rayTracePackage,defaultAntenna,type AntennaInput} from './ray-export';
+import type {AntennaInput} from './ray-export';
+import {backhaulMinimum,coverageModel,modelName,type CoverageGrid,type CoverageReply,type CoverageSettings} from './browser-coverage';
 import {archerC7,routerProfile,routerProfiles} from './router-profile';
 import {paintRouter} from './router-model';
-import {parseTrace,solverNames,traceFloor,summarizeTrace,type GridSolver,type TraceResult,type TracePoint} from './trace-display';
-import './wave-lab';
+import {traceFloor,summarizeTrace,type TracePoint} from './trace-display';
+import {openWaveLab,useWaveFrequency} from './wave-lab';
 import {drawSectionPlan,drawSignalSection,signalSection,type CutAxis,type SignalSection} from './signal-section';
 import {antennaHeight,compatibleCandidate,fitsNode,onFloor,parsePlacement,placementTarget,samePosition,type Candidate,type Placement,type PlacementDevice,type PlacementPlan,type PlacementRule} from './placement';
-import {exampleTraces} from './example-traces';
-import {csvHeader,parseMeasurements,sampleMeasurements,fitAndEvaluate,stats,validationReference,parsePredictions,type MetricKey,type Measurement,type EvaluationRow,type Packet} from './validation';
+import {csvHeader,parseMeasurements,sampleMeasurements,fitAndEvaluate,stats,validationReference,type MetricKey,type Measurement,type EvaluationRow} from './validation';
 import {chart,metricNames,modelColors} from './validation-chart';
 import publicBenchmark from './public-baseline.json';
 import {finishColors,roomFinish,furnitureBoxes,partitionWall,type Box,type Panel} from './interior';
@@ -38,6 +38,7 @@ let candidates:Candidate[]=[], markingCandidate:Pick<Candidate,'label'|'ethernet
 const placed=(role:PlacementDevice)=>role==='main'?main:relay;
 const placementLabel=(role:PlacementDevice)=>role==='main'?'主路由':'无线节点';
 const moveLabel=(role:PlacementDevice)=>role==='relay'&&mode==='repeater'?'中继器':placementLabel(role);
+const defaultAntenna:AntennaInput={pattern:'iso',azimuth:0,tilt:0};
 let antenna={...defaultAntenna};
 let device:string|undefined=archerC7.id;
 let project:(p:Point,z?:number)=>Point;
@@ -51,13 +52,11 @@ let frame=0;
 let drag:{id:number,x:number}|undefined;
 type HeatCell = {x:number,y:number,w:number,h:number,color:string};
 let floorHeat: HeatCell[][]=[];
-let traceResult:TraceResult|undefined;
-let gridSolver:GridSolver='radio-map';
-const gridSolverPicker=el<HTMLSelectElement>('grid-solver');
-const runSolverPicker=el<HTMLSelectElement>('run-solver');
-const importedTraces=new Map<GridSolver,TraceResult>();
+let traceResult:CoverageGrid|undefined;
+let coverageWorker:Worker|undefined, coverageKey='', coverageError='';
+let coverageRequest=0;
 const frequencyDefaults:Record<Band,number>={2.4:2412,5:5180,6:5975};
-let experiment:{sceneId:string,source:string,synthetic:boolean,measurements:Measurement[],frequencyMHz:number,bandwidthMHz:number,rays?:Packet[],method?:unknown}|undefined;
+let experiment:{sceneId:string,source:string,synthetic:boolean,measurements:Measurement[],frequencyMHz:number,bandwidthMHz:number}|undefined;
 let evaluated:EvaluationRow[]=[];
 let chartKeys:MetricKey[]=[];
 let evaluationModel:MetricKey='corrected',validationOverlay=false;
@@ -65,7 +64,38 @@ let traceSummary:ReturnType<typeof summarizeTrace>=[];
 const selectedRouter=()=>device?routerProfile(device):undefined;
 const selectedChannel=()=>selectedRouter()?.channels[band];
 const usedPower=()=>selectedChannel()?.powerDbm??power;
-const currentPackage=()=>rayTracePackage(scene,main,band,power,antenna,device);
+function coverageSettings():CoverageSettings{
+  const hardware=selectedRouter(),channel=selectedChannel(),backhaul=hardware?.channels[5];
+  return {scene,main,relay,mode,band,frequencyMHz:channel?.frequencyMHz??frequencyDefaults[band],
+    eirp:channel?channel.powerDbm+channel.peakGainDbi:power,
+    backhaulMHz:backhaul?.frequencyMHz??frequencyDefaults[5],backhaulEirp:backhaul?backhaul.powerDbm+backhaul.peakGainDbi:power,
+    antenna};
+}
+function requestCoverage(settings:CoverageSettings,key:string){
+  if(key===coverageKey) return;
+  coverageKey=key;
+  traceResult=undefined;
+  coverageError='';
+  try{
+    if(!coverageWorker){
+      coverageWorker=new Worker('/coverage-worker.js',{type:'module'});
+      coverageWorker.addEventListener('message',({data}:MessageEvent<CoverageReply>)=>{
+        if(data.id!==coverageRequest) return;
+        if('error' in data) coverageError=data.error;
+        else traceResult=data.grid;
+        render();
+      });
+      coverageWorker.addEventListener('error',event=>{
+        coverageWorker?.terminate();coverageWorker=undefined;
+        coverageError=event.message||'浏览器计算任务启动失败。';
+        render();
+      });
+    }
+    coverageWorker.postMessage({id:++coverageRequest,settings});
+  }catch(error){
+    coverageError=error instanceof Error?error.message:String(error);
+  }
+}
 const inside=(p:Point)=>floorsOf(scene)[levelOf(p)]?.rooms.some(r=>contains(r,p));
 const center=(r:Scene['rooms'][number],level=0):Point=>({x:r.x+r.w/2,y:r.y+r.h/2,level});
 function syncFloors(){
@@ -389,7 +419,7 @@ function paintBuilding(w:number,h:number){
   if(validationOverlay&&experiment){
     for(const row of evaluated){
       const predicted=row[evaluationModel];
-      if(row.split!=='holdout'||predicted===undefined||(experiment.rays&&row.ray===undefined)) continue;
+      if(row.split!=='holdout'||predicted===undefined) continue;
       const difference=predicted-row.measured;
       const p=project(row.point,elevation[levelOf(row.point)]+row.point.antennaHeight!);
       map.beginPath();map.arc(p.x,p.y,Math.min(11,4+Math.abs(difference)*.4),0,2*Math.PI);
@@ -561,34 +591,10 @@ function renderPlacement(){
 function render(){
   renderPlacement();
   pressed(bands,'band',String(band));pressed(modes,'mode',mode);pressed(views,'view',view);pressed(mapTools,'tool',mapTool);
-  const options=exampleTraces[example];
-  const id=traceResult||options||experiment||importedTraces.size?currentPackage().sceneId:undefined;
-  for(const [solver,imported] of importedTraces) if(imported.sceneId!==id) importedTraces.delete(solver);
-  const bundledFor=(solver:GridSolver)=>options?.find(item=>item.sceneId===id&&(item.solver??'radio-map')===solver);
-  const hasResult=(solver:GridSolver)=>Boolean(importedTraces.has(solver)||bundledFor(solver));
-  if(!hasResult(gridSolver)) gridSolver=hasResult('paths')&&!hasResult('radio-map')?'paths':'radio-map';
-  for(const option of gridSolverPicker.options){
-    option.disabled=!hasResult(option.value as GridSolver);
-    option.textContent=option.value==='radio-map'?'网格功率（默认）':'相干多径';
-    if(option.disabled) option.textContent+=' · 无结果';
-  }
-  gridSolverPicker.value=gridSolver;
-  el('viewer-solver').hidden=!hasResult(gridSolver);
-  const bundled=bundledFor(gridSolver);
-  if(traceResult&&traceResult.sceneId!==id){
-    traceResult=undefined;
-  }
-  const imported=importedTraces.get(gridSolver);
-  if(imported) traceResult=imported;
-  else if(!traceResult||traceResult.solver!==gridSolver){
-    traceResult=bundled?parseTrace(bundled,scene,bundled.sceneId,'预先求解示例'):undefined;
-  }
-  renderSolverCommand();
-  el('rt-status').textContent=traceResult
-    ? `${solverNames[gridSolver]} · ${traceResult.source} · ${traceResult.step} m 网格${traceResult.bandwidthMHz?` · ${traceResult.bandwidthMHz} MHz 带宽`:''}`
-    : '运行命令后导入结果。';
+  const settings=coverageSettings(),id=JSON.stringify(settings);
+  requestCoverage(settings,id);
+  renderWorkflow();
   const trace=traceResult;
-  if(!trace&&(volumeEnabled||sectionEnabled)){volumeEnabled=false;sectionEnabled=false;interiorView=true;}
   const whole=view==='building';
   if(experiment&&experiment.sceneId!==id){
     experiment=undefined;validationOverlay=false;
@@ -603,7 +609,7 @@ function render(){
   el('weak-filter').hidden=!whole||!volumeEnabled;
   el<HTMLInputElement>('weak-only').checked=weakOnly;
   el<HTMLInputElement>('interior-toggle').checked=interiorView;
-  el('map-legend').hidden=!trace||(whole&&(interiorView||validationOverlay));
+  el('map-legend').hidden=!trace?.points.length||(whole&&(interiorView||validationOverlay));
   el('residual-legend').hidden=!(whole&&validationOverlay);
   const volumeToggle=el<HTMLInputElement>('volume-toggle');
   volumeToggle.checked=whole&&volumeEnabled;
@@ -613,16 +619,14 @@ function render(){
   const hasVolume=Boolean(trace?.points.some(point=>point.signal!==null));
   volumeToggle.disabled=!hasVolume;
   const volumeStatus=el('volume-status');
-  volumeStatus.textContent=trace&&!hasVolume?'结果中没有可显示的信号点。':trace&&mode!=='single'?'点云、剖面与热图显示主路由信号。无线节点标记用于摆位。':'';
+  const upstream=trace?.upstream??null;
+  volumeStatus.textContent=upstream===null?'':`5 GHz 回程 ${db(upstream)} · ${upstream<backhaulMinimum?'低于 −75 dBm，覆盖按主路由计算':'满足 −75 dBm 门槛，覆盖包含无线节点'}`;
   volumeStatus.hidden=!volumeStatus.textContent;
   const sectionToggle=el<HTMLInputElement>('section-toggle');
-  sectionToggle.disabled=!trace;sectionToggle.title=trace?'':'当前方案需要先求解覆盖。';
+  sectionToggle.disabled=!hasVolume;
   const solverStatus=el('solver-status');
-  const solverText=trace?`${solverNames[trace.solver]} · ${trace.source}`:'';
+  const solverText=coverageStatus();
   if(solverStatus.textContent!==solverText) solverStatus.textContent=solverText;
-  solverStatus.hidden=!trace;
-  el('viewer-solve-action').hidden=Boolean(trace);
-  el('coverage-scope').hidden=!trace||mode==='single';
   el('source').lastChild!.textContent=' '+origin;
   const floor=floorsOf(scene)[floorLevel], floorCount=floorPicker.options.length;
   floorPicker.value=String(floorLevel);
@@ -676,36 +680,35 @@ function render(){
   el('point-readout').textContent=whole&&validationOverlay&&experiment?(experiment.synthetic?'合成数据 · ':'实测留出点 · ')+metricNames[evaluationModel]+'误差 · 拖动旋转':readout;
   traceSummary=trace?summarizeTrace(trace,scene,target):[];
   const totals=traceSummary.reduce((sum,row)=>({good:sum.good+row.good,total:sum.total+row.total,missing:sum.missing+row.missing}),{good:0,total:0,missing:0});
-  const configText=[hardware?.name??'自定义天线',`${band} GHz`,mode==='single'?config.single:'主路由覆盖',`门槛 ${target} dBm`].join(' · ');
+  const configText=[hardware?.name??'自定义天线',`${band} GHz`,config[mode],`门槛 ${target} dBm`].join(' · ');
   el('coverage-config').textContent=configText;
   const result=document.createElement('article');result.className='result-item current coverage-total';
   const mainMetric=document.createElement('strong'),detail=document.createElement('p');
-  if(trace?.complete&&totals.total){
+  if(trace&&totals.total){
     mainMetric.textContent=`${totals.good}/${totals.total} 个预测采样点达标`;
-    detail.textContent=`低于门槛 ${totals.total-totals.good-totals.missing} 点 · 无结果 ${totals.missing} 点`;
+    detail.textContent=`低于门槛 ${totals.total-totals.good} 点`;
   }else{
-    mainMetric.textContent=trace?'请用新版结果统计覆盖':'导入主路由覆盖结果';
-    detail.textContent=trace?'主图仍可查看已有样点。':'打开「求解步骤」获取导入方式。';
+    mainMetric.textContent=coverageStatus();
   }
   result.append(mainMetric);if(detail.textContent) result.append(detail);
   el('result-grid').replaceChildren(result);
   const coverageFloors=el('coverage-floors');
-  coverageFloors.hidden=!trace?.complete||!totals.total;
-  coverageFloors.replaceChildren(...(trace?.complete?traceSummary.map((row,level)=>{
+  coverageFloors.hidden=!trace||!totals.total;
+  coverageFloors.replaceChildren(...(trace?traceSummary.map((row,level)=>{
     const samples=traceFloor(trace,scene,level).flatMap(point=>point.signal===null?[]:[point.signal]).sort((a,b)=>a-b);
     const middle=Math.floor(samples.length/2);
     const median=samples.length?(samples[Math.floor((samples.length-1)/2)]+samples[middle])/2:undefined;
     const button=document.createElement('button');button.type='button';button.className='coverage-floor';button.dataset.coverageFloor=String(level);
     button.setAttribute('aria-label',`查看${floorName(scene,level)}热图`);
     const heading=document.createElement('strong');heading.textContent=floorName(scene,level);
-    const counts=document.createElement('span');counts.textContent=row.total?`达标 ${row.good}/${row.total} · 无结果 ${row.missing}`:'无采样点';
+    const counts=document.createElement('span');counts.textContent=row.total?`达标 ${row.good}/${row.total}`:'无采样点';
     const signal=document.createElement('span');signal.textContent=median===undefined?'信号中位数 —':`信号中位数 ${db(median)} · 余量 ${median-target>=0?'+':''}${Math.round(median-target)} dB`;
     button.append(heading,counts,signal);return button;
   }):[]));
-  el('method').hidden=!trace?.complete;
-  el('method').textContent='按最接近离地 1.15 m 的采样面统计。中位数和余量仅使用有结果的采样点。';
+  el('method').hidden=!trace;
+  el('method').textContent='按离地 1.15 m 的采样面统计。余量为信号中位数与覆盖门槛的差值。';
   el('science-input').textContent=`户型来源 · ${origin}`;
-  el('science-solver').textContent=trace?`${solverNames[trace.solver]} · ${trace.step} m 网格 · ${trace.source}`:'可导出场景和射频参数';
+  el('science-solver').textContent=trace?`${modelName} · ${trace.step} m 网格 · 浏览器计算`:coverageStatus();
   el('science-validation').textContent=experiment?(experiment.synthetic?'当前使用合成数据':'已导入本宅实测'):'尚无本宅实测';
   renderValidation();
   draw();
@@ -737,12 +740,13 @@ function renderValidation(){
   source.classList.toggle('validation-source-synthetic',Boolean(experiment?.synthetic));
   if(!experiment){source.textContent='尚无实测数据';evaluated=[];return;}
   const dataset=experiment;
-  evaluated=fitAndEvaluate(dataset.measurements,scene,main,band,usedPower(),dataset.rays,dataset.frequencyMHz);
+  const model=coverageModel({...coverageSettings(),frequencyMHz:dataset.frequencyMHz});
+  evaluated=fitAndEvaluate(dataset.measurements,scene,main,band,usedPower(),undefined,dataset.frequencyMHz,model.signalAt);
   const holdout=evaluated.filter(row=>row.split==='holdout');
-  const common=dataset.rays?holdout.filter(row=>row.ray!==undefined):holdout;
+  const common=holdout;
   const calibration=evaluated.length-holdout.length;
   source.textContent=(dataset.synthetic?'合成演示 · 非实测':'实测 CSV')+` · ${calibration} 校准 / ${holdout.length} 留出`;
-  const models:MetricKey[]=dataset.rays?['baseline','corrected','ray','rayCorrected']:['baseline','corrected'];
+  const models:MetricKey[]=['baseline','corrected'];
   if(!models.includes(evaluationModel)) evaluationModel='corrected';
   const selected=stats(common,evaluationModel,target);
   el('validation-overview').replaceChildren(...[
@@ -755,7 +759,7 @@ function renderValidation(){
     const figure=document.createElement('b');figure.textContent=value;
     card.append(heading,figure);return card;
   }));
-  chartKeys=dataset.rays?['corrected','rayCorrected']:['corrected'];
+  chartKeys=['corrected'];
   el('plot-legend').replaceChildren(...chartKeys.map(key=>{
     const caption=document.createElement('span'),dot=document.createElement('i');
     dot.style.backgroundColor=modelColors[key];caption.append(dot,metricNames[key]);
@@ -793,20 +797,15 @@ function renderValidation(){
 }
 function installMeasurements(csv:string,source:string,synthetic:boolean){
   const measurements=parseMeasurements(csv,scene);
-  const {sceneId}=currentPackage();
+  const sceneId=JSON.stringify(coverageSettings());
   const channel=selectedChannel();
   experiment={source,synthetic,measurements,sceneId,frequencyMHz:channel?.frequencyMHz??frequencyDefaults[band],bandwidthMHz:channel?.bandwidthMHz??20};
   const frequency=el<HTMLInputElement>('validation-frequency'),bandwidth=el<HTMLSelectElement>('validation-bandwidth');
   frequency.value=String(experiment.frequencyMHz);frequency.readOnly=Boolean(channel);
   bandwidth.value=String(experiment.bandwidthMHz);bandwidth.disabled=Boolean(channel);
   validationOverlay=false;evaluationModel='corrected';
-  el('validation-status').textContent=synthetic?'合成参考值由快速模型加上已知扰动产生，只用来演示评测流程。':'已装载 CSV。请核对发射位置、中心频率、带宽和现场状态。';
+  el('validation-status').textContent=synthetic?'合成参考值由路径损耗模型加扰动生成，用于演示评测流程。':'已装载 CSV。请核对发射位置、中心频率、带宽和现场状态。';
   render();
-}
-function validationInput(){
-  if(!experiment) throw new Error('请先准备测点。');
-  const pkg=currentPackage();
-  return {...pkg,validation:validationReference(pkg.sceneId,experiment.measurements,experiment.frequencyMHz,experiment.bandwidthMHz,scene)};
 }
 function loadEvaluationFile(id:string,apply:(file:File)=>Promise<void>){
   el<HTMLInputElement>(id).addEventListener('change',async event=>{
@@ -820,14 +819,6 @@ function loadEvaluationFile(id:string,apply:(file:File)=>Promise<void>){
   });
 }
 loadEvaluationFile('validation-data',async file=>installMeasurements(await file.text(),file.name,false));
-loadEvaluationFile('validation-rays',async file=>{
-  const text=await file.text(),pkg=validationInput(),data=JSON.parse(text);
-  experiment!.rays=parsePredictions(data,{sceneId:pkg.sceneId,id:pkg.validation.id,count:pkg.validation.points.length});
-  experiment!.method=data.method;
-  const n=experiment!.rays.filter(item=>item.value!==null).length;
-  el('validation-status').textContent=`已导入 ${n}/${pkg.validation.points.length} 个有效追踪预测。两种模型使用相同的可比留出点评分。`;
-  render();
-});
 el('validation-demo').addEventListener('click',()=>{
   try{installMeasurements(sampleMeasurements(scene,main,band,usedPower()),'合成演示',true);}
   catch(error){el('validation-status').textContent=error instanceof Error?error.message:'此户型没有足够的演示测点。';}
@@ -847,21 +838,19 @@ for(const id of ['validation-frequency','validation-bandwidth']){
       el('validation-status').textContent='信道中心与带宽须落在当前频段内。';return;
     }
     experiment.frequencyMHz=f;experiment.bandwidthMHz=b;
-    experiment.rays=undefined;experiment.method=undefined;
-    el('validation-status').textContent='信道设置已更新。可重新导出并计算 Sionna 测点预测。';
+    el('validation-status').textContent='已按当前信道重新预测测点。';
     render();
   });
 }
-el('validation-export').addEventListener('click',()=>saveJson(validationInput(),'wifisim-validation.json'));
 el('validation-report').addEventListener('click',()=>{
   if(!experiment) return;
-  const pkg=validationInput(),holdout=evaluated.filter(row=>row.split==='holdout');
-  const common=experiment.rays?holdout.filter(row=>row.ray!==undefined):holdout;
-  const keys:MetricKey[]=['baseline','corrected','ray','rayCorrected'];
+  const settings=coverageSettings(), common=evaluated.filter(row=>row.split==='holdout');
+  const reference=validationReference(experiment.sceneId,experiment.measurements,experiment.frequencyMHz,experiment.bandwidthMHz,scene);
+  const keys:MetricKey[]=['baseline','corrected'];
   saveJson({format:'wifisim-validation-report-v1',source:experiment.source,synthetic:experiment.synthetic,
-    sceneId:pkg.sceneId,evaluationId:pkg.validation.id,assumptions:pkg.assumptions,transmitter:pkg.transmitter,device:pkg.device,
-    frequencyMHz:experiment.frequencyMHz,bandwidthMHz:experiment.bandwidthMHz,target,method:experiment.method,
-    holdoutCount:holdout.length,comparableCount:common.length,
+    evaluationId:reference.id,model:modelName,device,settings,
+    frequencyMHz:experiment.frequencyMHz,bandwidthMHz:experiment.bandwidthMHz,target,
+    holdoutCount:common.length,comparableCount:common.length,
     metrics:Object.fromEntries(keys.map(key=>[key,stats(common,key,target)])),points:evaluated},'wifisim-validation-report.json');
 });
 el<HTMLSelectElement>('validation-model').addEventListener('change',event=>{evaluationModel=(event.currentTarget as HTMLSelectElement).value as MetricKey;render();});
@@ -871,7 +860,7 @@ el('validation-map').addEventListener('click',()=>{
   el('viewport').scrollIntoView({block:'center'});
 });
 new ResizeObserver(()=>{
-  if(experiment) chart(el<HTMLCanvasElement>('validation-plot'),evaluated.filter(row=>row.split==='holdout'&&(!experiment?.rays||row.ray!==undefined)),chartKeys);
+  if(experiment) chart(el<HTMLCanvasElement>('validation-plot'),evaluated.filter(row=>row.split==='holdout'),chartKeys);
 }).observe(el('validation-plot'));
 
 function renderDoors(){
@@ -928,7 +917,6 @@ function loadExample(id:string){
   const entry=examples[id];
   if(!entry) return;
   scene=structuredClone(entry.scene);example=id;origin=entry.name;
-  gridSolver='radio-map';
   floorLevel=0;view='building';mapTool='probe';
   sectionEnabled=false;cutLocation=undefined;
   main=entry.main;relay=entry.relay;probe=entry.probe;
@@ -979,11 +967,7 @@ routerPicker.addEventListener('change',()=>{
   if(hardware&&!hardware.channels[band]) band=5;
   render();
 });
-gridSolverPicker.addEventListener('change',()=>{gridSolver=gridSolverPicker.value as GridSolver;render();});
-function renderSolverCommand(){
-  el('solver-command').textContent=`python run_sionna.py wifisim-sionna.json --grid-solver ${runSolverPicker.value} --json wifisim-rt-result.json`;
-}
-runSolverPicker.addEventListener('change',renderSolverCommand);
+
 grouped(modes,'mode',v=>{
   mode=v as Mode;
   if(mode==='single'&&mapTool==='relay') mapTool='probe';
@@ -1171,10 +1155,25 @@ for(const [id,key] of [['antenna-azimuth','azimuth'],['antenna-tilt','tilt']] as
     antenna[key]=field.valueAsNumber;render();
   });
 }
-function openRayTools(){
-  const section=el<HTMLDetailsElement>('ray-trace');section.open=true;section.scrollIntoView({block:'center'});
+function coverageStatus(){
+  if(coverageError) return `浏览器求解失败 · ${coverageError}`;
+  if(!traceResult) return '正在浏览器计算覆盖';
+  return traceResult.points.length?modelName+' · 浏览器计算':'当前户型没有可计算的室内采样点';
 }
-for(const id of ['show-ray-tools','viewer-solve-action','science-solve']) el(id).addEventListener('click',openRayTools);
+function renderWorkflow(){
+  el('flow-scene').textContent=origin;
+  el('flow-device').textContent=`${selectedRouter()?.name??'自定义路由器'} · ${band} GHz`;
+  el('flow-status').textContent=coverageStatus();
+  el('flow-action').textContent=coverageError?'重新计算':'查看覆盖图';
+}
+function showCoverage(){
+  if(coverageError){coverageKey='';render();}
+  const viewer=el('workbench');viewer.focus({preventScroll:true});viewer.scrollIntoView({block:'start'});
+}
+el('flow-action').addEventListener('click',showCoverage);
+el('science-solve').addEventListener('click',showCoverage);
+el('science-wave').addEventListener('click',openWaveLab);
+el('wave-use-channel').addEventListener('click',()=>useWaveFrequency(selectedChannel()?.frequencyMHz??frequencyDefaults[band]));
 el('science-edit').addEventListener('click',()=>el('edit').click());
 el('coverage-floors').addEventListener('click',event=>{
   const level=(event.target as HTMLElement).closest<HTMLButtonElement>('[data-coverage-floor]')?.dataset.coverageFloor;
@@ -1185,7 +1184,6 @@ el('coverage-floors').addEventListener('click',event=>{
 });
 el('reset').addEventListener('click',()=>{
   band=5;mode='single';power=20;target=-67;antenna={...defaultAntenna};
-  gridSolver='radio-map';runSolverPicker.value='radio-map';
   device=archerC7.id;el<HTMLSelectElement>('router-profile').value=device;
   el<HTMLSelectElement>('antenna').value='iso';el<HTMLInputElement>('antenna-azimuth').value='0';el<HTMLInputElement>('antenna-tilt').value='0';
   el<HTMLInputElement>('power').value='20';el<HTMLInputElement>('target').value='-67';
@@ -1211,48 +1209,6 @@ function saveFile(content:string,name:string,type:string){
 }
 function saveJson(data:unknown,name:string){saveFile(JSON.stringify(data,null,2),name,'application/json');}
 el('export').addEventListener('click',()=>saveJson({...scene,placementPlan:currentPlacement()},'wifisim-scene.json'));
-el('rt-export').addEventListener('click',()=>{
-  saveJson(currentPackage(),'wifisim-sionna.json');
-  el('rt-status').textContent='已导出当前频段和主路由。默认外墙、楼板与天线参数需按实测核对。';
-});
-function showCalculatedTrace(data:unknown,source:string){
-  const trace=parseTrace(data,scene,currentPackage().sceneId,source);
-  gridSolver=trace.solver;importedTraces.set(gridSolver,trace);
-  openVolume();weakOnly=false;render();
-  el('viewport').scrollIntoView({block:'center'});
-}
-el<HTMLInputElement>('rt-import').addEventListener('change',async event=>{
-  const input=event.currentTarget as HTMLInputElement,file=input.files?.[0];
-  input.value='';
-  if(!file) return;
-  try{
-    if(file.size>18*1024*1024) throw new Error('请使用较粗的采样间距重新生成，结果须小于 18 MB。');
-    showCalculatedTrace(JSON.parse(await file.text()),'导入结果');
-  }catch(error){el('rt-status').textContent=error instanceof Error?error.message:'无法导入射线追踪结果。';}
-});
-const localSolve=el<HTMLButtonElement>('run-local'),localSolverStatus=el('local-solver-status');
-async function detectLocalSolver(){
-  if(location.hostname!=='127.0.0.1') return;
-  const response=await fetch('/api/local-solver');
-  if(response.status===404) return;
-  if(!response.ok||(await response.json()).available!==true) throw new Error('无法检查本机求解服务。');
-  localSolve.hidden=false;
-}
-detectLocalSolver().catch(error=>{localSolverStatus.textContent=String(error);localSolverStatus.hidden=false;});
-localSolve.addEventListener('click',async()=>{
-  const pack=currentPackage();
-  localSolve.disabled=true;localSolverStatus.hidden=false;localSolverStatus.textContent='Sionna RT 正在本机计算。';
-  try{
-    const response=await fetch('/api/local-solver',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({scene:pack,solver:runSolverPicker.value})});
-    const data=await response.json();
-    if(!response.ok) throw new Error(data.error);
-    if(currentPackage().sceneId!==pack.sceneId) throw new Error('配置已变更，请用当前设置重新计算。');
-    showCalculatedTrace(data,'本机计算');
-    localSolverStatus.textContent='已载入本机计算结果。';
-  }catch(error){localSolverStatus.textContent=error instanceof Error?error.message:'本机求解失败。';}
-  finally{localSolve.disabled=false;}
-});
 for(const button of document.querySelectorAll<HTMLButtonElement>('[data-close]')) button.addEventListener('click',()=>el<HTMLDialogElement>(button.dataset.close!).close());
 const routerDialog=el<HTMLDialogElement>('router-dialog'),routerCanvas=el<HTMLCanvasElement>('router-canvas');
 const routerContext=routerCanvas.getContext('2d');
@@ -1534,8 +1490,8 @@ el('advice-form').addEventListener('submit',async event=>{
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+adviceKey.value.trim()},
       body:JSON.stringify({
         description:el<HTMLTextAreaElement>('needs').value,region:el<HTMLSelectElement>('advice-region').value,
-        radio:{band,target,source:traceResult?.source,
-          floors:traceResult?.complete?traceSummary.map((item,level)=>({name:floorName(scene,level),...item})):[]},
+        radio:{band,target,mode,upstreamDbm:traceResult?.upstream??null,source:traceResult?modelName:undefined,
+          floors:traceResult?traceSummary.map((item,level)=>({name:floorName(scene,level),...item})):[]},
         mainFloor:floorName(scene,levelOf(main)),nodeFloor:floorName(scene,levelOf(relay))
       })
     });
