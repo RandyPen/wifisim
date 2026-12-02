@@ -15,7 +15,7 @@ bun run dev
 
 ## 2. 连接 Vercel
 
-**从 Git 导入。** 将项目放在你有访问权限的 Git 仓库中。在 Vercel 选择 **Add New → Project**，导入仓库。若仓库根目录已包含 `package.json` 和 `vercel.json`，保留根目录 `.`；若文件位于仓库的 `site` 子目录，设置 **Root Directory** 为 `site`。框架选择 **Other**。仓库中的配置使用 Bun 构建并发布 `dist/client`，两个 Kimi 路由由 `api/` 下的 Vercel Functions 处理。
+**从 GitHub 导入。** 在 [Vercel 新建项目](https://vercel.com/new) 页面连接拥有该仓库的 GitHub 账号，并授权 Vercel GitHub App 访问 `wifisim`。选择 **Import**，框架使用 **Other**。本项目的 Git 仓库根目录已包含 `package.json` 和 `vercel.json`，保留 **Root Directory** 为 `.`。保留构建和输出目录的默认设置，`vercel.json` 会执行 `bun run build` 并发布 `dist/client`。环境变量留空，点击 **Deploy**。在 **Settings → Environments → Production** 确认生产分支为 `main`，之后推送到 `main` 会触发生产部署。
 
 **从本机命令行部署。** 进入同一个目录，用自己的 Vercel 账号创建预览。检查预览后再发布生产版。
 
@@ -51,7 +51,7 @@ Open the local URL printed in your terminal. Switch languages on the same page, 
 
 ## 2. Deploy a preview
 
-**Git import.** Push the project to a repository you control, then select **Add New → Project** in Vercel. Set **Root Directory** to `.` when the two configuration files are at the repository root, or to `site` when they are in that subdirectory. Select **Other** as the framework preset. The committed configuration runs `bun run build`, publishes `dist/client`, and registers the two functions in `api/`.
+**GitHub import.** Open [Vercel New Project](https://vercel.com/new), connect the GitHub account that owns the repository, and grant the Vercel GitHub App access to `wifisim`. Select **Import** and choose **Other** as the framework. Keep **Root Directory** as `.` because `package.json` and `vercel.json` are at the repository root. Leave the build and output settings at their defaults. `vercel.json` runs `bun run build` and publishes `dist/client`. Leave the environment variables empty and click **Deploy**. Confirm that `main` is the production branch under **Settings → Environments → Production** so that pushes to `main` trigger production deployments.
 
 **Vercel CLI.** From the same directory, sign in and create a preview. Use the last command only after reviewing the preview.
 
