@@ -1332,18 +1332,29 @@ el('edit-form').addEventListener('submit',event=>{
 });
 const photoDialog=el<HTMLDialogElement>('photo-dialog');
 const key=el<HTMLInputElement>('api-key'), generate=el<HTMLButtonElement>('generate');
+const photoInputs=['camera','photos'].map(id=>el<HTMLInputElement>(id));
 let photos:string[]=[];
 let pending:AbortController|undefined;
+let preparingPhotos=false;
 el('openPhoto').addEventListener('click',()=>photoDialog.showModal());
 photoDialog.addEventListener('close',()=>{pending?.abort();key.value='';});
+function syncPhotoControls(){
+  const busy=preparingPhotos||Boolean(pending);
+  generate.disabled=busy||!photos.length;
+  for(const input of photoInputs) input.disabled=busy||photos.length===6;
+  for(const button of el('thumbnails').querySelectorAll('button')) button.disabled=busy;
+}
 function renderPhotos(){
+  el('photo-count').textContent=`已选 ${photos.length}/6 张`;
   el('thumbnails').replaceChildren(...photos.map((data,index)=>{
     const div=document.createElement('div');div.className='thumb';
     const img=document.createElement('img');img.src=data;img.alt='照片 '+(index+1);
+    const order=document.createElement('span');order.className='thumb-index';order.textContent=String(index+1);order.setAttribute('aria-hidden','true');
     const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','移除照片 '+(index+1));
     remove.addEventListener('click',()=>{photos.splice(index,1);renderPhotos();});
-    div.append(img,remove);return div;
+    div.append(img,order,remove);return div;
   }));
+  syncPhotoControls();
 }
 async function prepare(file:File){
   const url=URL.createObjectURL(file);
@@ -1359,23 +1370,25 @@ async function prepare(file:File){
     return imageCanvas.toDataURL('image/jpeg',.83);
   }finally{URL.revokeObjectURL(url);}
 }
-for(const id of ['camera','photos']) el<HTMLInputElement>(id).addEventListener('change',async event=>{
-  const input=event.currentTarget as HTMLInputElement;
+for(const input of photoInputs) input.addEventListener('change',async()=>{
   const files=Array.from(input.files||[]);input.value='';
+  if(!files.length||preparingPhotos||pending) return;
+  preparingPhotos=true;syncPhotoControls();
   el('photo-status').textContent='';
-  for(const file of files){
-    if(photos.length===6){el('photo-status').textContent='一次最多使用 6 张照片。';break;}
-    try{
-      if(file.size>30*1024*1024) throw new Error('图片须小于 30 MB。');
-      const data=await prepare(file);
-      if(photos.length<6) photos.push(data);
-      renderPhotos();
-    }catch(error){el('photo-status').textContent=`无法加载 ${file.name}。请使用可在浏览器打开的 JPG 或 PNG。`;}
+  try{
+    for(const file of files){
+      if(photos.length===6){el('photo-status').textContent='最多 6 张，已保留前 6 张。';break;}
+      if(file.size>30*1024*1024){el('photo-status').textContent=`${file.name} 超过 30 MB。`;continue;}
+      try{photos.push(await prepare(file));renderPhotos();}
+      catch{el('photo-status').textContent=`无法打开 ${file.name}。请尝试 JPG 或 PNG。`;}
+    }
+  }finally{
+    preparingPhotos=false;syncPhotoControls();
   }
 });
 el('photo-form').addEventListener('submit',async event=>{
   event.preventDefault();
-  if(pending)return;
+  if(pending||preparingPhotos)return;
   if(!photos.length){el('photo-status').textContent='请先拍摄或选择一张照片。';return;}
   const scaleLength=el<HTMLInputElement>('reference-length'),scaleObject=el<HTMLInputElement>('reference-object').value.trim();
   if(Boolean(scaleLength.value)!==Boolean(scaleObject)){
@@ -1384,7 +1397,7 @@ el('photo-form').addEventListener('submit',async event=>{
   const notes=el<HTMLTextAreaElement>('description').value;
   const description=scaleObject?`已知长度 ${scaleLength.value} 米，对应 ${scaleObject}。
 ${notes}`:notes;
-  pending=new AbortController();generate.disabled=true;
+  pending=new AbortController();syncPhotoControls();
   el('photo-status').textContent='Kimi 正在辨认房间和墙线，通常需要几十秒。';
   try{
     const response=await fetch('/api/reconstruct',{
@@ -1398,8 +1411,9 @@ ${notes}`:notes;
     photos=[];renderPhotos();el('photo-status').textContent='';pending=undefined;
     photoDialog.close();
   }catch(error){el('photo-status').textContent=error instanceof Error&&error.name==='AbortError'?'已取消建模。':error instanceof Error?error.message:'建模请求失败。';}
-  finally{generate.disabled=false;pending=undefined;}
+  finally{pending=undefined;syncPhotoControls();}
 });
+syncPhotoControls();
 new ResizeObserver(draw).observe(canvas);
 syncFloors();render();
 const adviceDialog=el<HTMLDialogElement>('advice-dialog'), adviceKey=el<HTMLInputElement>('advice-key');

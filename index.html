@@ -32,7 +32,7 @@
   </section>
   <section class="panel settings">
     <h2><span class="step">2</span> WiFi 仿真</h2>
-    <label class="example-picker">路由器<span class="router-select"><select id="router-profile"></select></span></label>
+    <label class="example-picker">路由器<select id="router-profile"></select></label>
     <div class="field-label">频段</div>
     <div class="segments" id="bands" role="group" aria-label="频段">
       <button type="button" data-band="2.4" aria-pressed="false">2.4 GHz</button><button type="button" data-band="5" aria-pressed="true">5 GHz</button><button type="button" data-band="6" aria-pressed="false">6 GHz</button>
@@ -190,9 +190,9 @@
   <p class="dialog-note">机身按公开尺寸绘制，天线和细节为示意。<a data-router-spec target="_blank" rel="noopener noreferrer">TP-Link 产品规格</a></p>
 </dialog>
 <dialog id="photo-dialog"><form id="photo-form">
-  <div class="dialog-head"><div><h2>用 Kimi 建立户型</h2><p>上传多角度照片。多层请注明楼层，并补拍楼梯与挑空。</p></div><button type="button" class="close" data-close="photo-dialog" aria-label="关闭">×</button></div>
-  <div class="pickers"><label class="quiet file-label">手机拍照<input id="camera" type="file" accept="image/*" capture="environment"></label><label class="quiet file-label">选择照片<input id="photos" type="file" accept="image/*" multiple></label></div>
-  <div id="thumbnails" class="thumbnails" aria-live="polite"></div>
+  <div class="dialog-head"><div><h2>用 Kimi 建立户型</h2><p>上传同一住宅的多角度照片。多层请按照片编号注明楼层，并补拍楼梯与挑空。</p></div><button type="button" class="close" data-close="photo-dialog" aria-label="关闭">×</button></div>
+  <div class="pickers"><label class="quiet file-label">拍一张<input id="camera" type="file" accept="image/*" capture="environment"></label><label class="quiet file-label">选择多张照片<input id="photos" type="file" accept="image/*" multiple></label><output id="photo-count" class="photo-count" aria-live="polite">已选 0/6 张</output></div>
+  <div id="thumbnails" class="thumbnails"></div>
   <div class="scale-row"><label>已知实际长度（m）<input id="reference-length" type="number" min=".2" max="100" step="any" placeholder="例如 4.2"></label><label>对应的墙或开口<input id="reference-object" maxlength="120" placeholder="例如照片 1 中两扇窗之间的客厅墙"></label></div>
   <label>各层和拍摄方向<textarea id="description" maxlength="720" rows="3" placeholder="例如：图 1–2 是一楼、图 3 是夹层。客厅宽 4.2 米，夹层为木楼板，楼梯开口在后侧。"></textarea></label>
   <div class="credential-row"><label>Kimi 开放平台 API Key<input id="api-key" type="password" autocomplete="off" required placeholder="输入 API Key"></label><label>账号地区<select id="region"><option value="cn">中国站</option><option value="global">国际站</option></select></label></div>

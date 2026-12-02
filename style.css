@@ -55,16 +55,10 @@ dialog{width:min(625px,calc(100% - 24px));max-height:90dvh;border:1px solid #d6e
 .viewer-readout:has(#point-readout:empty):has(#viewer-solve-action[hidden]){display:none}
 .settings .router-evidence details{margin:0}
 .router-evidence details[open] summary{margin-bottom:5px}
-.router-select{position:relative;display:block;color:#46657b}
-.router-select select{appearance:none;display:block;min-height:40px;padding-inline:10px 34px;cursor:pointer}
-.router-select::after{
-  content:'';position:absolute;inset-inline-end:13px;top:50%;width:7px;height:7px;
-  border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none;
-}
-.router-select:hover select{border-color:#8da9bf}
-.router-select:focus-within{color:var(--blue)}
-.router-select:focus-within select{border-color:var(--blue)}
-@media(forced-colors:active){.router-select select{appearance:auto;padding-inline-end:7px}.router-select::after{display:none}}
+.photo-count{align-self:center;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.thumb-index{position:absolute;bottom:5px;left:4px;padding:1px 5px;border-radius:4px;background:#142b3e;color:#fff;font-size:11px}
+.pickers .file-label:has(input:disabled){opacity:.55;cursor:default}
+.pickers input:disabled{cursor:default}
 .section-charts figure{display:grid;grid-template-rows:minmax(30px,auto) auto;align-content:start}
 .section-charts figcaption{align-self:end;line-height:1.35}
 .section-meta{align-items:baseline;column-gap:12px}
@@ -102,4 +96,26 @@ dialog{width:min(625px,calc(100% - 24px));max-height:90dvh;border:1px solid #d6e
   .header-note{display:none}
   .credential-row,.scale-row{grid-template-columns:minmax(0,1fr)}
   .dimensions{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+select{
+  --select-caret:#46657b;
+  appearance:none;max-width:100%;min-height:34px;padding-inline-end:30px;cursor:pointer;
+  background-image:
+    linear-gradient(45deg,transparent 40%,var(--select-caret) 42%,var(--select-caret) 62%,transparent 64%),
+    linear-gradient(135deg,transparent 40%,var(--select-caret) 42%,var(--select-caret) 62%,transparent 64%);
+  background-position:right 15px center,right 10px center;
+  background-repeat:no-repeat;background-size:6px 6px;
+}
+select:hover:enabled{border-color:#8da9bf}
+select:focus{--select-caret:var(--blue);border-color:var(--blue)}
+select:disabled{--select-caret:#718598;cursor:default;background-color:#f2f5f8;color:#526879}
+.view-controls select,.experiment-config select,.experiment-controls select{padding-inline-end:30px}
+.view-controls label{min-width:0;max-width:100%}
+#router-profile{min-height:40px}
+@media(max-width:420px){.door-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(forced-colors:active){
+  select,.view-controls select,.experiment-config select,.experiment-controls select{
+    appearance:auto;background-image:none;padding-inline-end:7px;
+  }
 }
