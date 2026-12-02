@@ -74,12 +74,12 @@
   <div class="map-status" aria-label="当前仿真设置"><span id="map-band">5 GHz</span><span id="map-mode">单路由器</span><span id="solver-status" aria-live="polite"></span></div>
   <div class="device-placement" role="group" aria-label="设备楼层与摆位">
     <div class="device-placement-card" id="placement-card-main">
-      <div class="device-placement-name"><strong>主路由</strong><span id="current-floor-main"></span></div>
+      <div class="device-placement-name"><strong>主路由</strong><span id="current-floor-main"></span><button type="button" id="placement-rules-main" class="placement-rule-link" hidden>调整摆位限制</button></div>
       <label id="target-floor-label-main">目标楼层<select id="target-floor-main" aria-label="主路由目标楼层"></select></label>
       <button type="button" class="quiet" id="move-main" aria-pressed="false">放置主路由</button>
     </div>
     <div class="device-placement-card" id="placement-card-relay" hidden>
-      <div class="device-placement-name"><strong id="relay-placement-name">无线节点</strong><span id="current-floor-relay"></span></div>
+      <div class="device-placement-name"><strong id="relay-placement-name">无线节点</strong><span id="current-floor-relay"></span><button type="button" id="placement-rules-relay" class="placement-rule-link" hidden>调整摆位限制</button></div>
       <label id="target-floor-label-relay">目标楼层<select id="target-floor-relay" aria-label="无线节点目标楼层"></select></label>
       <button type="button" class="quiet" id="move-relay" aria-pressed="false">放置无线节点</button>
     </div>
@@ -104,6 +104,10 @@
     </div>
     <p id="volume-status" class="volume-status" hidden></p>
     <div class="viewer-readout"><div id="point-readout" aria-live="polite"></div></div>
+    <details id="probe-explain" class="probe-explain" hidden>
+      <summary>测点信号怎么计算</summary>
+      <dl id="probe-losses"></dl>
+    </details>
   </div>
   <section class="signal-section" id="section-panel" aria-labelledby="section-title" hidden>
     <div class="section-toolbar">
@@ -152,12 +156,22 @@
   <div class="result-grid" id="result-grid"></div>
   <p class="method" id="method"></p>
   <div id="coverage-floors" class="coverage-floors" aria-label="各楼层覆盖概览" hidden></div>
+  <section class="coverage-compare" aria-labelledby="compare-title">
+    <div class="compare-heading">
+      <div><h3 id="compare-title">方案对比</h3><p id="compare-status" role="status">保存当前方案，再移动设备或更换路由器。</p></div>
+      <div class="result-actions"><button class="quiet" type="button" id="compare-save">保存为基准</button><button class="quiet" type="button" id="compare-clear" hidden>清除基准</button></div>
+    </div>
+    <div id="compare-results" hidden>
+      <p id="compare-reference"></p>
+      <table aria-label="整栋与各楼层的达标率"><thead><tr><th scope="col">范围</th><th scope="col">基准</th><th scope="col">当前</th><th scope="col">差值</th></tr></thead><tbody id="compare-rows"></tbody></table>
+    </div>
+  </section>
   <details class="model-details" id="science-workflow" open>
     <summary>AI4Science · 从照片到可验证预测</summary>
     <ol class="science-stages">
       <li><strong>AI 建模</strong><p id="science-input"></p><p>用照片估计墙、门和楼板。核对尺寸和材质后再求解。</p><button type="button" class="quiet" id="science-edit">核对户型</button></li>
-      <li><strong>物理仿真</strong><p id="science-solver"></p><p>用距离、频率和穿墙、穿门、穿楼板损耗决定接收功率。</p><button type="button" class="quiet" id="science-solve">查看覆盖图</button></li>
-      <li><strong>独立验证</strong><p id="science-validation"></p><p>用实测检验覆盖，用全波实验复核材料透射。</p><a class="quiet" href="#experiment-title">查看实测对照</a> <button type="button" class="quiet" id="science-wave">打开平板透射实验</button></li>
+      <li><strong>物理仿真</strong><p id="science-solver"></p><p>在楼层热图点选测点，可查看距离、墙、门和楼板各自的估计损耗。</p><button type="button" class="quiet" id="science-solve">查看覆盖图</button></li>
+      <li><strong>独立验证</strong><p id="science-validation"></p><p>用留出 RSSI 测点检验整屋覆盖。平板实验用解析解检验数值误差。</p><a class="quiet" href="#experiment-title">查看实测对照</a> <button type="button" class="quiet" id="science-wave">打开平板透射实验</button></li>
     </ol>
   </details>
   <details class="model-details" id="wave-lab"><summary>全波实验 · 浏览器 Yee FDTD</summary>
@@ -174,7 +188,7 @@
     <p>蓝线为数值振幅，阴影为平板，虚线为解析透射振幅。此实验使用一维无损平板。</p>
     <div class="trace-actions"><a class="quiet" href="https://ieeexplore.ieee.org/abstract/document/1138693" target="_blank" rel="noopener noreferrer">Yee 方法</a><a class="quiet" href="https://www.itu.int/rec/R-REC-P.2040-4-202509-I/en" target="_blank" rel="noopener noreferrer">ITU‑R P.2040</a><a class="quiet" href="/slab-fdtd.ts" download="slab-fdtd.ts">下载 MIT 源码</a></div>
   </details>
-  <details class="model-details"><summary>结果精度</summary><p>整屋覆盖采用室内路径损耗模型。墙、门和楼板使用典型衰减参数，商业路由采用公开发射参数的全向近似。请用住宅实测 RSSI 验证；结果不用于估计吞吐或漫游。</p></details>
+  <details class="model-details"><summary>整屋模型的假设</summary><p>距离衰减取 1 米参考功率和距离指数 3。墙、门和楼板使用典型衰减参数。商业路由以公开传导功率与峰值增益估算辐射功率，使用全向近似。</p><p>无线节点假设为 18 dBm，采用 5 GHz 回程，回程低于 −75 dBm 时仅计主路由覆盖。请用本宅实测 RSSI 检验；模型不计算反射多径、吞吐或漫游。</p></details>
 </section>
 <section class="panel experiment" aria-labelledby="experiment-title">
   <div class="experiment-head">

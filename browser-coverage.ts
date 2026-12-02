@@ -1,4 +1,4 @@
-import {contains,elevations,estimate,floorsOf,levelOf,type Band,type Mode,type Point,type Scene} from './radio';
+import {contains,elevations,estimate,floorsOf,levelOf,type Band,type Mode,type PathLoss,type Point,type Scene} from './radio';
 import type {AntennaInput} from './ray-export';
 
 export type CoverageSettings={
@@ -10,6 +10,11 @@ export type CoverageGrid={step:number,points:SignalPoint[],upstream:number|null}
 export type CoverageReply={id:number,grid:CoverageGrid}|{id:number,error:string};
 export const backhaulMinimum=-75;
 export const modelName='室内路径损耗模型';
+const relayEirp=18;
+
+export function comparisonContext({scene,band,frequencyMHz}:CoverageSettings){
+  return JSON.stringify([scene,band,frequencyMHz]);
+}
 
 export function coverageModel(settings:CoverageSettings){
   const {scene,main,relay,mode,band,frequencyMHz,eirp,backhaulMHz,backhaulEirp,antenna}=settings;
@@ -33,12 +38,26 @@ export function coverageModel(settings:CoverageSettings){
     return Math.min(30,12*((horizontal/65)**2+(vertical/65)**2));
   }
   const upstream=mode==='single'?null:estimate(scene,main,relay,5,backhaulEirp,backhaulMHz/1000)-antennaLoss(relay);
+  const relayAvailable=upstream!==null&&upstream>=backhaulMinimum;
+  const mainSignal=(point:Point,loss?:PathLoss,angleLoss=antennaLoss(point))=>
+    estimate(scene,main,point,band,eirp,frequencyMHz/1000,loss)-angleLoss;
+  const relaySignal=(point:Point,loss?:PathLoss)=>estimate(scene,relay,point,band,relayEirp,frequencyMHz/1000,loss);
   function signalAt(point:Point){
-    const direct=estimate(scene,main,point,band,eirp,frequencyMHz/1000)-antennaLoss(point);
-    if(upstream===null||upstream<backhaulMinimum) return direct;
-    return Math.max(direct,estimate(scene,relay,point,band,18,frequencyMHz/1000));
+    const direct=mainSignal(point);
+    return relayAvailable?Math.max(direct,relaySignal(point)):direct;
   }
-  return {upstream,signalAt};
+  function explain(point:Point){
+    const directLoss:PathLoss={meters:0,distanceDb:0,wallDb:0,doorDb:0,floorDb:0};
+    const angleLoss=antennaLoss(point);
+    const direct=mainSignal(point,directLoss,angleLoss);
+    if(relayAvailable){
+      const loss={...directLoss};
+      const signal=relaySignal(point,loss);
+      if(signal>direct) return {role:'relay' as const,eirp:relayEirp,signal,angleLoss:0,loss};
+    }
+    return {role:'main' as const,eirp,signal:direct,angleLoss,loss:directLoss};
+  }
+  return {upstream,signalAt,explain};
 }
 
 export function calculateCoverage(settings:CoverageSettings):CoverageGrid{

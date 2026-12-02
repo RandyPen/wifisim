@@ -81,14 +81,16 @@ export function verticalDistance(scene:Scene,from:Point,to:Point){
   const z=elevations(scene);
   return Math.hypot(from.x-to.x,from.y-to.y,z[levelOf(from)]-z[levelOf(to)]);
 }
-export function estimate(scene:Scene,from:Point,to:Point,band:Band,power=20,frequencyGHz=band as number){
+export type PathLoss={meters:number,distanceDb:number,wallDb:number,doorDb:number,floorDb:number};
+export function estimate(scene:Scene,from:Point,to:Point,band:Band,power=20,frequencyGHz=band as number,parts?:PathLoss){
   const index=bandIndex(band);
   const fromLevel=levelOf(from),toLevel=levelOf(to);
   const z=elevations(scene);
   const fromHeight=z[fromLevel]+(from.antennaHeight??1.3),toHeight=z[toLevel]+(to.antennaHeight??1.15);
   const dz=toHeight-fromHeight;
-  const meters=Math.max(1,Math.hypot(from.x-to.x,from.y-to.y,dz));
-  let result=power-(32.44+20*Math.log10(frequencyGHz))-30*Math.log10(meters);
+  const meters=Math.hypot(from.x-to.x,from.y-to.y,dz);
+  const distanceDb=32.44+20*Math.log10(frequencyGHz)+30*Math.log10(Math.max(1,meters));
+  let wallDb=0,doorDb=0,floorDb=0;
   const low=Math.min(fromLevel,toLevel),high=Math.max(fromLevel,toLevel);
   for(let level=low;level<=high;level++){
     const t0=fromLevel===toLevel?0:(z[level]-fromHeight)/dz;
@@ -99,19 +101,20 @@ export function estimate(scene:Scene,from:Point,to:Point,band:Band,power=20,freq
     for(const wall of floor.walls){
       const sideA=cross(wall.a,wall.b,a),sideB=cross(wall.a,wall.b,b);
       if(cross(a,b,wall.a)*cross(a,b,wall.b)>=0||sideA*sideB>=0) continue;
-      if(wall.material!=='door'){result-=losses[wall.material][index];continue;}
+      if(wall.material!=='door'){wallDb+=losses[wall.material][index];continue;}
       const door=doorOf(wall,floor.height);
       const t=start+(end-start)*sideA/(sideA-sideB);
       const intersectionHeight=fromHeight+t*dz-z[level];
-      if(intersectionHeight>door.height) result-=losses[door.lintel??'light'][index];
-      else if(!door.open) result-=doorLoss(door.material,band);
+      if(intersectionHeight>door.height) wallDb+=losses[door.lintel??'light'][index];
+      else if(!door.open) doorDb+=doorLoss(door.material,band);
     }
     if(level===low) continue;
     const upper=scene.upperFloors![level-1];
     const intersection=interpolate(from,to,t0);
-    if(!upper.openings.some(opening=>contains(opening,intersection))&&upper.rooms.some(room=>contains(room,intersection))) result-=slabLoss[upper.slab][index];
+    if(!upper.openings.some(opening=>contains(opening,intersection))&&upper.rooms.some(room=>contains(room,intersection))) floorDb+=slabLoss[upper.slab][index];
   }
-  return result;
+  if(parts) Object.assign(parts,{meters,distanceDb,wallDb,doorDb,floorDb});
+  return power-distanceDb-wallDb-doorDb-floorDb;
 }
 
 export type Bias = {same:number,cross:number};

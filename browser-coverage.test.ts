@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {backhaulMinimum,calculateCoverage,coverageModel,type CoverageSettings} from './browser-coverage';
+import {backhaulMinimum,calculateCoverage,comparisonContext,coverageModel,type CoverageSettings} from './browser-coverage';
 import {examples} from './examples';
 import {contains,elevations} from './radio';
 
@@ -32,4 +32,26 @@ test('an upstairs relay increases available coverage only with viable backhaul',
   const disconnected=coverageModel({...settings,mode:'mesh',backhaulEirp:0});
   expect(disconnected.upstream!).toBeLessThan(backhaulMinimum);
   expect(disconnected.signalAt(point)).toBe(direct);
+});
+
+test('the probe accounts for all losses on the same link selected for the coverage grid',()=>{
+  const settings=configuration('duplex');
+  const point={...settings.relay,antennaHeight:1.15};
+  const model=coverageModel(settings);
+  const {loss,eirp,angleLoss,signal,role}=model.explain(point);
+  expect(role).toBe('main');
+  expect(loss.floorDb).toBeGreaterThan(0);
+  expect(eirp-loss.distanceDb-loss.wallDb-loss.doorDb-loss.floorDb-angleLoss).toBeCloseTo(signal,10);
+  expect(signal).toBeCloseTo(model.signalAt(point),10);
+  const relay=coverageModel({...settings,mode:'repeater',backhaulEirp:40});
+  expect(relay.explain(point).role).toBe('relay');
+  expect(relay.explain(point).signal).toBeCloseTo(relay.signalAt(point),10);
+});
+
+test('placement comparisons accept a different layout of devices and require the same house and channel',()=>{
+  const settings=configuration('loft'), key=comparisonContext(settings);
+  expect(comparisonContext({...settings,mode:'repeater',main:settings.relay,eirp:30})).toBe(key);
+  expect(comparisonContext({...settings,frequencyMHz:5200})).not.toBe(key);
+  settings.scene.walls[0].door!.open=!settings.scene.walls[0].door!.open;
+  expect(comparisonContext(settings)).not.toBe(key);
 });

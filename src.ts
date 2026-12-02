@@ -3,7 +3,7 @@ import {examples} from './examples';
 import {buildingCamera} from './camera';
 import {edgesOf,stairTread} from './structure';
 import type {AntennaInput} from './ray-export';
-import {backhaulMinimum,coverageModel,modelName,type CoverageGrid,type CoverageReply,type CoverageSettings} from './browser-coverage';
+import {backhaulMinimum,comparisonContext,coverageModel,modelName,type CoverageGrid,type CoverageReply,type CoverageSettings} from './browser-coverage';
 import {archerC7,routerProfile,routerProfiles} from './router-profile';
 import {paintRouter} from './router-model';
 import {traceFloor,summarizeTrace,type TracePoint} from './trace-display';
@@ -56,6 +56,7 @@ let drag:{id:number,x:number}|undefined;
 type HeatCell = {x:number,y:number,w:number,h:number,color:string};
 let floorHeat: HeatCell[][]=[];
 let traceResult:CoverageGrid|undefined;
+let baseline:{context:string,grid:CoverageGrid,label:string}|undefined;
 let coverageWorker:Worker|undefined, coverageKey='', coverageError='';
 let coverageRequest=0;
 const frequencyDefaults:Record<Band,number>={2.4:2412,5:5180,6:5975};
@@ -564,9 +565,11 @@ function renderDevicePlacement(){
   const moving=mapTool==='main'||mapTool==='relay';
   el('probe-tool').setAttribute('aria-pressed',String(!moving));
   for(const role of placementDevices){
-    const locked=placement[role].rule==='fixed',active=mapTool===role,label=moveLabel(role);
+    const rule=placement[role].rule,locked=rule==='fixed',active=mapTool===role,label=moveLabel(role);
+    const restriction=locked?' · 位置已锁定':rule==='candidates'?' · 仅限候选点':'';
     el(`placement-card-${role}`).classList.toggle('active',active);
-    el(`current-floor-${role}`).textContent=`当前位置 · ${floorName(scene,levelOf(placed(role)))}${locked?' · 已锁定':''}`;
+    el(`current-floor-${role}`).textContent=`当前在 ${floorName(scene,levelOf(placed(role)))}${restriction}`;
+    el(`placement-rules-${role}`).hidden=rule==='free';
     el(`target-floor-label-${role}`).hidden=targetFloors[role].options.length===1;
     targetFloors[role].value=String(targetLevel[role]);
     targetFloors[role].disabled=locked;
@@ -620,6 +623,65 @@ function renderPlacement(){
     row.append(label,move,remove);return row;
   });
   list.replaceChildren(...rows);
+}
+function renderProbe(settings:CoverageSettings,visible:boolean){
+  const details=el<HTMLDetailsElement>('probe-explain');
+  const canMeasure=visible&&levelOf(probe)===floorLevel&&onFloor(scene,probe);
+  details.hidden=!canMeasure;
+  if(!canMeasure) return '';
+  const room=floorsOf(scene)[floorLevel].rooms.find(item=>contains(item,probe))!;
+  const {role,eirp,signal,angleLoss,loss}=coverageModel(settings).explain(probe);
+  const terms=[
+    ['服务设备',moveLabel(role)],
+    ['等效发射功率',`${eirp.toFixed(1)} dBm`],
+    [`距离损耗 · ${loss.meters.toFixed(1)} m`,`${loss.distanceDb.toFixed(1)} dB`],
+    ['墙体损耗',`${loss.wallDb} dB`],['门扇损耗',`${loss.doorDb} dB`],['楼板损耗',`${loss.floorDb} dB`],
+  ];
+  if(angleLoss>0) terms.push(['方向损耗',`${angleLoss.toFixed(1)} dB`]);
+  el('probe-losses').replaceChildren(...terms.map(([name,value])=>{
+    const row=document.createElement('div'),term=document.createElement('dt'),number=document.createElement('dd');
+    term.textContent=name;number.textContent=value;row.append(term,number);return row;
+  }));
+  return `${room.name} · 离地 1.15 m · ${db(signal)} · ${moveLabel(role)}`;
+}
+function sumFloors(rows:ReturnType<typeof summarizeTrace>){
+  return rows.reduce((sum,row)=>({good:sum.good+row.good,total:sum.total+row.total,missing:sum.missing+row.missing}),{good:0,total:0,missing:0});
+}
+function renderComparison(settings:CoverageSettings){
+  const results=el('compare-results'),save=el<HTMLButtonElement>('compare-save');
+  const hasSamples=traceSummary.some(row=>row.total>0);
+  save.disabled=!hasSamples;
+  save.textContent=baseline?'更新基准':'保存为基准';
+  el('compare-clear').hidden=!baseline;
+  results.hidden=true;
+  const status=el('compare-status');
+  if(!baseline){
+    status.textContent='保存当前方案，再移动设备或更换路由器。';
+    return;
+  }
+  if(baseline.context!==comparisonContext(settings)){
+    status.textContent='户型、门状态或信道已改变。恢复原配置继续比较，或保存新的基准。';
+    return;
+  }
+  if(!hasSamples){status.textContent='正在等待当前覆盖结果。';return;}
+  const previous=summarizeTrace(baseline.grid,scene,target);
+  const withWhole=(rows:typeof previous)=>[sumFloors(rows),...rows];
+  const before=withWhole(previous),after=withWhole(traceSummary);
+  const rate=({good,total}:typeof before[number])=>total?100*good/total:null;
+  el('compare-rows').replaceChildren(...after.map((row,index)=>{
+    const tr=document.createElement('tr'),label=document.createElement('th');
+    label.scope='row';label.textContent=index===0?'整栋':floorName(scene,index-1);tr.append(label);
+    const a=rate(before[index]),b=rate(row);
+    const delta=a===null||b===null?null:Math.round((b-a)*10)/10;
+    for(const value of [a,b]) tr.insertCell().textContent=value===null?'—':`${value.toFixed(1)}%`;
+    const change=tr.insertCell();
+    change.textContent=delta===null?'—':`${delta>0?'+':''}${delta.toFixed(1)} 个百分点`;
+    if(delta) change.className=delta>0?'positive':'negative';
+    return tr;
+  }));
+  el('compare-reference').textContent=`基准 · ${baseline.label}`;
+  status.textContent=`同一户型及信道 · 离地 1.15 m · 统一门槛 ${target} dBm`;
+  results.hidden=false;
 }
 function render(){
   renderPlacement();
@@ -689,20 +751,14 @@ function render(){
     for(const link of document.querySelectorAll<HTMLAnchorElement>('[data-router-spec]')) link.href=hardware.manufacturer;
   }
   el('map-band').textContent=channel?`${band} GHz · ch ${channel.channel}`:band+' GHz';el('map-mode').textContent=config[mode];
-  const room=levelOf(probe)===floorLevel?floor.rooms.find(r=>contains(r,probe)):undefined;
-  const floorSamples=trace?traceFloor(trace,scene,floorLevel):[];
-  const local=floorSamples.reduce<TracePoint|undefined>((best,item)=>{
-    const distance=Math.hypot(item.point.x-probe.x,item.point.y-probe.y);
-    if(distance>trace!.step*.8) return best;
-    return !best||Math.hypot(best.point.x-probe.x,best.point.y-probe.y)>distance?item:best;
-  },undefined);
+  const point=renderProbe(settings,!whole&&mapTool==='probe'&&!markingCandidate);
   const readout=trace
     ? whole?(sectionEnabled?'紫色虚线是当前切线。':volumeEnabled?(weakOnly&&!trace.points.some(point=>point.signal!==null&&point.signal<target)?'没有低于门槛的采样点。取消「只看弱信号」可查看全部。':'三维采样点 · 拖动旋转'):'')
-      : room?local?.signal!=null?`${room.name} · 最近采样点 ${db(local.signal)}`:`${room.name}附近无信号结果`:'点房间查看信号'
+      : point||(mapTool==='probe'&&!markingCandidate?'点房间查看信号':'')
     : '';
   el('point-readout').textContent=whole&&validationOverlay&&experiment?(experiment.synthetic?'合成数据 · ':'实测留出点 · ')+metricNames[evaluationModel]+'误差 · 拖动旋转':readout;
   traceSummary=trace?summarizeTrace(trace,scene,target):[];
-  const totals=traceSummary.reduce((sum,row)=>({good:sum.good+row.good,total:sum.total+row.total,missing:sum.missing+row.missing}),{good:0,total:0,missing:0});
+  const totals=sumFloors(traceSummary);
   const configText=[hardware?.name??'自定义天线',`${band} GHz`,config[mode],`门槛 ${target} dBm`].join(' · ');
   el('coverage-config').textContent=configText;
   const result=document.createElement('article');result.className='result-item current coverage-total';
@@ -730,6 +786,7 @@ function render(){
   }):[]));
   el('method').hidden=!trace;
   el('method').textContent='按离地 1.15 m 的采样面统计。余量为信号中位数与覆盖门槛的差值。';
+  renderComparison(settings);
   el('science-input').textContent=`户型来源 · ${origin}`;
   el('science-solver').textContent=trace?`${modelName} · ${trace.step} m 网格 · 浏览器计算`:coverageStatus();
   el('science-validation').textContent=experiment?(experiment.synthetic?'当前使用合成数据':'已导入本宅实测'):'尚无本宅实测';
@@ -946,9 +1003,8 @@ function loadExample(id:string){
   resetPlacement();
   if(entry.placement){
     candidates=structuredClone(entry.placement.candidates);focus=entry.placement.focus;
-    placement.main.rule='fixed';placement.relay.rule='candidates';
-    el<HTMLDetailsElement>('placement').open=true;
   }
+  el<HTMLDetailsElement>('placement').open=Boolean(entry.placement);
   el('scene-notes').textContent=scene.notes.join('　');el('notice').textContent='';
   syncFloors();render();
 }
@@ -1010,6 +1066,12 @@ function beginPlacement(role:PlacementDevice,level:number){
 for(const role of placementDevices){
   targetFloors[role].addEventListener('change',()=>beginPlacement(role,Number(targetFloors[role].value)));
   moveButtons[role].addEventListener('click',()=>beginPlacement(role,targetLevel[role]));
+  el(`placement-rules-${role}`).addEventListener('click',()=>{
+    placementDevice=role;
+    el<HTMLDetailsElement>('placement').open=true;
+    renderPlacement();
+    el('placement-rule').focus();
+  });
 }
 el('cancel-move').addEventListener('click',()=>{
   if(mapTool!=='main'&&mapTool!=='relay') return;
@@ -1217,6 +1279,16 @@ el('science-solve').addEventListener('click',showCoverage);
 el('science-wave').addEventListener('click',openWaveLab);
 el('wave-use-channel').addEventListener('click',()=>useWaveFrequency(selectedChannel()?.frequencyMHz??frequencyDefaults[band]));
 el('science-edit').addEventListener('click',()=>el('edit').click());
+el('compare-save').addEventListener('click',()=>{
+  if(!traceResult||!traceSummary.some(row=>row.total>0)) return;
+  const settings=coverageSettings();
+  const position=(point:Point)=>`${floorName(scene,levelOf(point))}（${point.x.toFixed(1)}, ${point.y.toFixed(1)} m）`;
+  const label=[selectedRouter()?.name??'自定义路由器',config[mode],`主路由 ${position(main)}`];
+  if(mode!=='single') label.push(`${moveLabel('relay')} ${position(relay)}`);
+  baseline={context:comparisonContext(settings),grid:traceResult,label:label.join(' · ')};
+  renderComparison(settings);
+});
+el('compare-clear').addEventListener('click',()=>{baseline=undefined;renderComparison(coverageSettings());});
 el('coverage-floors').addEventListener('click',event=>{
   const level=(event.target as HTMLElement).closest<HTMLButtonElement>('[data-coverage-floor]')?.dataset.coverageFloor;
   if(level===undefined) return;
