@@ -196,9 +196,9 @@ function updateSection(){
   pressed(el('section-axes'),'axis',cutAxis);
   sectionSlider.max=String(cut.lines.length-1);sectionSlider.value=String(cut.index);
   const axisLabel=cut.axis==='x'?'宽度':'进深';
-  const position=`${axisLabel} ${cut.position.toFixed(2)} m · 第 ${cut.index+1}/${cut.lines.length} 条`;
+  const position=`${axisLabel} ${cut.position.toFixed(2)} m · ${cut.index+1}/${cut.lines.length}`;
   el('section-position').textContent=position;sectionSlider.setAttribute('aria-valuetext',position);
-  el('section-plan-caption').textContent=`${floorName(scene,floorLevel)}平面 · 点击选择切线`;
+  el('section-plan-caption').textContent=`${floorName(scene,floorLevel)} · 点图选切线`;
   el('section-stair').hidden=!scene.upperFloors?.some(floor=>floor.stairs?.length);
   const levels=elevations(scene);
   const heights=levels.slice(0,-1).flatMap((height,level)=>{
@@ -584,13 +584,13 @@ function render(){
   el('solver-command').textContent=`python run_sionna.py wifisim-sionna.json --grid-solver ${gridSolver} --json wifisim-rt-result.json`;
   el('rt-status').textContent=traceResult
     ? `${solverNames[gridSolver]} · ${traceResult.source} · ${traceResult.step} m 网格${traceResult.bandwidthMHz?` · ${traceResult.bandwidthMHz} MHz 带宽`:''}`
-    : '当前设置等待求解。可以按上方命令计算并导入。';
+    : '运行命令后导入结果。';
   const trace=activeTrace();
   if(!trace&&(volumeEnabled||sectionEnabled)){volumeEnabled=false;sectionEnabled=false;interiorView=true;}
   const whole=view==='building';
   if(experiment&&experiment.sceneId!==id){
     experiment=undefined;validationOverlay=false;
-    el('validation-status').textContent='户型、门状态、频段或主路由已变化，请为新设置重新加载测点。';
+    el('validation-status').textContent='仿真设置已变更，请重新加载测点。';
   }
   canvas.classList.toggle('flat',view==='2d');
   canvas.classList.toggle('orbit',whole);
@@ -651,9 +651,9 @@ function render(){
     return !best||Math.hypot(best.point.x-probe.x,best.point.y-probe.y)>distance?item:best;
   },undefined);
   const readout=trace
-    ? whole?(sectionEnabled?'紫色虚线标记当前剖面':volumeEnabled?'Sionna RT 三维采样点 · 拖动旋转':'已匹配 Sionna RT 结果 · 可切换信号点云')
-      : room?local?.signal!=null?`${room.name}最近网格点 ${db(local.signal)}`:`${room.name}附近没有可显示的 RSSI`:'点击任意房间查看最近网格点'
-    : mode==='single'?'等待匹配的射线追踪结果':'当前布局尚无接入与回程联合结果';
+    ? whole?(sectionEnabled?'紫色虚线是当前切线。':volumeEnabled?'三维采样点 · 拖动旋转':'')
+      : room?local?.signal!=null?`${room.name} · 最近采样点 ${db(local.signal)}`:`${room.name}附近无信号结果`:'点房间查看信号'
+    : mode==='single'?'导入结果后显示覆盖图。':'接入与回程待联合求解。';
   el('point-readout').textContent=whole&&validationOverlay&&experiment?(experiment.synthetic?'合成数据 · ':'实测留出点 · ')+metricNames[evaluationModel]+'误差 · 拖动旋转':readout;
   traceSummary=trace?summarizeTrace(trace,scene,target):[];
   const totals=traceSummary.reduce((sum,row)=>({good:sum.good+row.good,total:sum.total+row.total,missing:sum.missing+row.missing}),{good:0,total:0,missing:0});
@@ -662,17 +662,19 @@ function render(){
     const title=document.createElement('strong');title.textContent=config[item];
     const value=document.createElement('p');
     if(item==='single'&&trace){
-      value.textContent=trace.complete&&totals.total?`${totals.good}/${totals.total} 个样点达标 · ${totals.missing} 点未得到信号`:'已显示射线追踪样点。统计达标比例需要新版结果。';
+      value.textContent=trace.complete&&totals.total
+        ? `${totals.good}/${totals.total} 点达标${totals.missing?` · ${totals.missing} 点无结果`:''}`
+        : '统计覆盖率需新版结果。';
       if(trace.complete&&totals.total){
         const byFloor=document.createElement('p');byFloor.className='floor-breakdown';
         byFloor.textContent=traceSummary.map((row,level)=>`${floorName(scene,level)} ${row.good}/${row.total}`).join(' · ');
         card.append(title,value,byFloor);return card;
       }
-    } else value.textContent=item==='single'?'待导入 Sionna RT 结果':'待接入与无线回程联合求解';
+    } else value.textContent=item==='single'?'待导入结果':'待联合求解';
     card.append(title,value);return card;
   }));
-  el('recommendation').textContent=trace?`当前显示 ${trace.source} 的主路由射线追踪结果。`:'先导出并求解当前场景，再用同一组设置比较设备摆位。';
-  el('method').textContent=`达标点按 ${target} dBm 统计，每层取最接近离地 1.15 m 的求解平面。住宅精度需与实测对照。`;
+  el('method').hidden=!trace?.complete;
+  el('method').textContent=`达标门槛 ${target} dBm · 各层取最接近离地 1.15 m 的采样面`;
   renderValidation();
   draw();
 }
@@ -920,7 +922,7 @@ function grouped(root:HTMLElement,key:string,fn:(value:string)=>void){
 }
 grouped(bands,'band',v=>{band=Number(v) as Band;});
 const routerPicker=el<HTMLSelectElement>('router-profile');
-routerPicker.replaceChildren(...routerProfiles.map(profile=>new Option(profile.name,profile.id)),new Option('通用自订天线','generic'));
+routerPicker.replaceChildren(...routerProfiles.map(profile=>new Option(profile.name,profile.id)),new Option('自定义天线','generic'));
 routerPicker.value=archerC7.id;
 routerPicker.addEventListener('change',()=>{
   const hardware=routerPicker.value==='generic'?undefined:routerProfile(routerPicker.value);

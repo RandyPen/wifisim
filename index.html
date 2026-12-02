@@ -14,7 +14,7 @@
   <button class="quiet header-export" id="export" type="button">导出户型</button>
 </div></header>
 <main>
-<section class="intro"><div><h1>你家的 WiFi，先模拟再买</h1><p>用住房照片建立三维户型，找到信号盲区，比较路由器、中继器和 Mesh。</p></div><span id="source" class="source"><i></i> 示例户型</span></section>
+<section class="intro"><div><h1>你家的 WiFi，先模拟再买</h1><p>用照片建户型，找 WiFi 弱区，试设备摆位。</p></div><span id="source" class="source"><i></i> 示例户型</span></section>
 <div class="workspace">
 <aside class="controls" aria-label="规划设置" id="planning-controls" tabindex="-1">
   <a class="quiet settings-back" href="#workbench">返回覆盖图</a>
@@ -22,19 +22,19 @@
     <h2><span class="step">1</span> 户型与照片</h2>
     <div class="photo-action">
       <div class="photo-icon" aria-hidden="true">▧</div>
-      <strong>从照片建立户型</strong><span>室内多角度照片，或带尺寸的各层户型图</span>
+      <strong>照片建模</strong><span>上传室内照片或带尺寸的户型图</span>
       <button type="button" class="primary" id="openPhoto">拍照或上传</button>
     </div>
-    <label class="example-picker">示例户型<select id="examples" aria-label="选择示例户型"><option value="">自订户型</option></select></label>
+    <label class="example-picker">户型示例<select id="examples" aria-label="户型示例"><option value="">自定义户型</option></select></label>
     <div class="side-actions"><button type="button" class="quiet" id="edit">编辑户型</button><button type="button" class="quiet" id="load">导入 JSON</button><button type="button" class="quiet" id="reset">重置示例</button></div>
     <input id="import" type="file" accept=".json,application/json" hidden>
     <p id="scene-notes" class="setup-note"></p><p id="notice" class="notice" role="status"></p>
   </section>
   <section class="panel settings">
     <h2><span class="step">2</span> WiFi 仿真</h2>
-    <label class="example-picker">路由器配置<select id="router-profile"></select></label>
-    <div class="field-label">模拟频段</div>
-    <div class="segments" id="bands" role="group" aria-label="模拟频段">
+    <label class="example-picker">路由器<span class="router-select"><select id="router-profile"></select></span></label>
+    <div class="field-label">频段</div>
+    <div class="segments" id="bands" role="group" aria-label="频段">
       <button type="button" data-band="2.4" aria-pressed="false">2.4 GHz</button><button type="button" data-band="5" aria-pressed="true">5 GHz</button><button type="button" data-band="6" aria-pressed="false">6 GHz</button>
     </div>
     <div class="field-label">组网方案</div>
@@ -44,18 +44,18 @@
       <button type="button" data-mode="mesh" aria-pressed="false"><span class="mode-icon">◇</span><span>双节点无线 Mesh</span><i></i></button>
     </div>
     <div id="router-evidence" class="router-evidence">
-      <details><summary>射频参数与来源</summary><div id="router-metadata"></div><a id="router-report" target="_blank" rel="noopener noreferrer">功率报告</a><a id="router-gain-report" target="_blank" rel="noopener noreferrer" hidden>天线报告</a><a data-router-spec target="_blank" rel="noopener noreferrer">产品规格</a></details>
-      <button type="button" id="show-router" class="quiet" aria-haspopup="dialog">查看路由器 3D</button>
+      <details><summary>射频参数</summary><div id="router-metadata"></div><a id="router-report" target="_blank" rel="noopener noreferrer">功率报告</a><a id="router-gain-report" target="_blank" rel="noopener noreferrer" hidden>天线报告</a><a data-router-spec target="_blank" rel="noopener noreferrer">产品规格</a></details>
+      <button type="button" id="show-router" class="quiet" aria-haspopup="dialog">查看 3D 外观</button>
     </div>
-    <label class="example-picker">三维覆盖求解器<select id="grid-solver"><option value="radio-map">网格功率</option><option value="paths">相干多径</option></select></label>
-    <details id="doors"><summary>门状态与材质</summary><div id="door-list" class="door-list"></div></details>
-    <details><summary>发射功率与天线方向</summary><div class="advanced">
+    <label class="example-picker">求解器<select id="grid-solver"><option value="radio-map">网格功率</option><option value="paths">相干多径</option></select></label>
+    <details id="doors"><summary>门的设置</summary><div id="door-list" class="door-list"></div></details>
+    <details><summary>功率与天线</summary><div class="advanced">
       <label>发射功率 <input id="power" type="number" min="0" max="30" value="20" aria-label="发射功率"> dBm</label>
       <label>目标信号 <input id="target" type="number" min="-90" max="-40" value="-67" aria-label="目标信号"> dBm</label>
       <label id="generic-pattern">天线参考模型 <select id="antenna"><option value="iso">各向同性</option><option value="dipole">偶极子</option><option value="tr38901">3GPP 定向单元</option></select></label>
       <label>方位 <input id="antenna-azimuth" type="number" min="-180" max="180" value="0"> °</label>
       <label>俯仰 <input id="antenna-tilt" type="number" min="-90" max="90" value="0"> °</label>
-      <span class="cal-help">产品预设采用对应信道的认证传导功率与天线峰值增益，辐射形状采用偶极子近似。自订模式中的发射功率为应用天线增益前的数值。<a href="https://help.ui.com/hc/en-us/articles/115005212927-AP-Antenna-Radiation-Patterns" target="_blank" rel="noopener noreferrer">UniFi 方向图</a></span>
+      <span class="cal-help">产品预设使用认证功率和增益，方向图采用偶极子近似。发射功率不含天线增益。<a href="https://help.ui.com/hc/en-us/articles/115005212927-AP-Antenna-Radiation-Patterns" target="_blank" rel="noopener noreferrer">UniFi 方向图</a></span>
     </div></details>
   </section>
 </aside>
@@ -76,38 +76,38 @@
       <label id="interior-control"><input type="checkbox" id="interior-toggle" checked> 室内模型</label>
       <label id="volume-control"><input type="checkbox" id="volume-toggle"> 三维信号点云</label>
       <label id="weak-filter"><input type="checkbox" id="weak-only"> 只看弱信号</label>
-      <label><input type="checkbox" id="section-toggle" aria-controls="section-panel"> 选择信号剖面</label>
+      <label><input type="checkbox" id="section-toggle" aria-controls="section-panel"> 信号剖面</label>
     </div>
-    <div class="viewer-readout"><div id="point-readout" aria-live="polite"></div><button type="button" class="quiet" id="viewer-solve-action" hidden>查看求解步骤</button></div>
+    <div class="viewer-readout"><div id="point-readout" aria-live="polite"></div><button type="button" class="quiet" id="viewer-solve-action" hidden>求解步骤</button></div>
   </div>
   <section class="signal-section" id="section-panel" aria-labelledby="section-title" hidden>
     <div class="section-toolbar">
-      <h3 id="section-title">垂直信号剖面</h3>
+      <h3 id="section-title">垂直剖面</h3>
       <div id="section-axes" class="views" role="group" aria-label="切线方向"><button type="button" data-axis="y" aria-pressed="true">沿宽度切</button><button type="button" data-axis="x" aria-pressed="false">沿进深切</button></div>
-      <button type="button" class="quiet" id="section-probe">穿过当前测点</button>
-      <button type="button" class="quiet" id="section-stair" hidden>穿过楼梯</button>
+      <button type="button" class="quiet" id="section-probe">经过测点</button>
+      <button type="button" class="quiet" id="section-stair" hidden>经过楼梯</button>
     </div>
     <div class="section-charts">
       <figure><figcaption id="section-plan-caption">点平面图选择切线</figcaption><canvas id="section-plan" aria-labelledby="section-plan-caption"></canvas></figure>
-      <figure><figcaption>正面剖面 · 各采样高度的预测接收功率</figcaption><canvas id="section-profile" aria-label="建筑正面剖面和信号采样带"></canvas></figure>
+      <figure><figcaption>各高度的接收功率</figcaption><canvas id="section-profile" aria-label="建筑正面剖面和信号采样带"></canvas></figure>
     </div>
     <div class="section-adjust">
       <label for="section-depth">采样线</label><input type="range" id="section-depth" min="0" max="0" step="1"><output id="section-position" for="section-depth" aria-live="polite"></output>
     </div>
-    <div class="section-meta"><span id="section-heights"></span><span class="section-key">≤−90 <i class="gradient" aria-hidden="true"></i> ≥−25 dBm</span><span>灰色斜纹 · 无接收结果</span></div>
+    <div class="section-meta"><span id="section-heights"></span><span class="section-key">≤−90 <i class="gradient" aria-hidden="true"></i> ≥−25 dBm</span><span>斜纹 · 无结果</span></div>
   </section>
   <details id="placement" class="placement">
-    <summary>摆位约束与插座</summary>
+    <summary>摆位与插座</summary>
     <div class="placement-body">
       <div class="placement-fields">
         <label>设备<select id="placement-device"><option value="main">主路由</option><option value="relay">无线节点</option></select></label>
-        <label>位置规则<select id="placement-rule"><option value="free">自由试摆</option><option value="fixed">固定在当前位置</option><option value="candidates">仅在候选点摆放</option></select></label>
+        <label>位置规则<select id="placement-rule"><option value="free">自由试摆</option><option value="fixed">锁定位置</option><option value="candidates">仅限候选点</option></select></label>
         <label>天线离地高度（m）<input id="placement-height" type="number" min="0.1" step="0.05" inputmode="decimal"></label>
       </div>
       <div class="placement-checks">
         <label><input type="checkbox" id="placement-height-lock"> 锁定高度</label>
-        <label id="placement-bearing-control"><input type="checkbox" id="placement-bearing-lock"> 锁定主路由朝向</label>
-        <label id="placement-wire-control"><input type="checkbox" id="placement-wire"> 候选点须有网口</label>
+        <label id="placement-bearing-control"><input type="checkbox" id="placement-bearing-lock"> 锁定朝向</label>
+        <label id="placement-wire-control"><input type="checkbox" id="placement-wire"> 须有网口</label>
       </div>
       <p id="placement-location" class="placement-location"></p>
       <div id="placement-candidates" class="placement-candidates"></div>
@@ -116,25 +116,25 @@
         <label>现场条件<select id="candidate-access"><option value="power">有电源</option><option value="ethernet">有电源 + 网口</option></select></label>
         <button id="candidate-arm" type="submit" class="quiet">在平面图标记</button>
       </form>
-      <div class="placement-checks"><button id="candidate-cancel" type="button" class="quiet" hidden>取消标记</button><button id="placement-focus" type="button" class="quiet" hidden>查看夹层书桌测点</button></div>
+      <div class="placement-checks"><button id="candidate-cancel" type="button" class="quiet" hidden>取消标记</button><button id="placement-focus" type="button" class="quiet" hidden>定位夹层书桌</button></div>
       <p id="placement-status" class="notice" role="status"></p>
     </div>
   </details>
 </section>
 </div>
 <section class="panel results" aria-labelledby="result-title">
-  <div class="result-heading"><div><h2 id="result-title"><span class="step">3</span> 选购与摆放</h2><p id="recommendation"></p></div><div class="result-actions"><button type="button" class="quiet" id="show-ray-tools">准备射线追踪</button><button type="button" class="quiet" id="open-advice">问 Kimi 怎么买</button></div></div>
+  <div class="result-heading"><div><h2 id="result-title"><span class="step">3</span> 覆盖结果</h2></div><div class="result-actions"><button type="button" class="quiet" id="show-ray-tools">求解步骤</button><button type="button" class="quiet" id="open-advice">问 Kimi 怎么买</button></div></div>
   <div class="result-grid" id="result-grid"></div>
   <p class="method" id="method"></p>
-  <details class="model-details" id="ray-trace"><summary>用 Sionna RT 做三维射线追踪</summary>
-    <p>两种方法均用开源 Sionna RT 2.2 计算三维直射、反射、透射与绕射。RadioMapSolver 累积射线路径功率。PathSolver 在每个接收点相干叠加路径复场，再对信道内 64 个频点平均功率。普通公寓和 Loft 可用 Archer C7 的 2.4 / 5 GHz，或 AX20、BE550 的 5 GHz 直接切换两种算法。</p>
-    <div class="trace-actions"><button type="button" class="quiet" id="rt-export">导出射线追踪场景</button><a class="quiet" href="/run_sionna.py" download="run_sionna.py">下载运行脚本</a><label class="quiet file-label">导入射线追踪结果<input type="file" id="rt-import" accept=".json,application/json"></label></div>
+  <details class="model-details" id="ray-trace"><summary>Sionna RT 射线追踪</summary>
+    <p>网格功率累加各路径的功率。相干多径保留相位，并在 64 个信道内频点上取平均功率。公寓和 Loft 可用 C7 的 2.4 / 5 GHz，或 AX20、BE550 的 5 GHz 比较两种求解器。</p>
+    <div class="trace-actions"><button type="button" class="quiet" id="rt-export">导出场景</button><a class="quiet" href="/run_sionna.py" download="run_sionna.py">下载运行脚本</a><label class="quiet file-label">导入结果<input type="file" id="rt-import" accept=".json,application/json"></label></div>
     <code class="trace-command" id="solver-command"></code>
     <div class="trace-actions"><a class="quiet" href="https://github.com/NVlabs/sionna-rt" target="_blank" rel="noopener noreferrer">Sionna RT 源码</a></div>
     <p id="rt-status" class="notice" role="status"></p>
   </details>
   <details class="model-details" id="wave-lab"><summary>电磁波实验 · Yee FDTD 与解析解</summary>
-    <p>改变频率、介电常数和厚度，观察平面波正入射时的反射与透射。实验采用空气中的无损、非磁性平板，用解析解检查数值网格误差。</p>
+    <p>调整无损介质平板的参数，用正入射解析解检验 FDTD 网格误差。</p>
     <div class="wave-controls">
       <label>频率<select id="wave-frequency"><option value="2437">2.437 GHz</option><option value="5180" selected>5.180 GHz</option><option value="6175">6.175 GHz</option></select></label>
       <label>相对介电常数<select id="wave-epsilon"><option value="1">1</option><option value="2.5">2.5</option><option value="4" selected>4</option><option value="6">6</option></select></label>
@@ -143,14 +143,14 @@
     </div>
     <p id="wave-result" class="wave-result" role="status"></p>
     <canvas id="wave-plot" aria-label="沿传播方向的归一化电场振幅，阴影表示介质平板"></canvas>
-    <p>蓝线为 FDTD 电场振幅，浅色区域为平板，虚线为解析透射振幅。此一维实验用于验证材料界面传播，住宅 RSSI 使用三维求解器。</p>
-    <div class="trace-actions"><a class="quiet" href="https://ieeexplore.ieee.org/abstract/document/1138693" target="_blank" rel="noopener noreferrer">Yee 方法</a><a class="quiet" href="https://www.itu.int/rec/R-REC-P.2040-4-202509-I/en" target="_blank" rel="noopener noreferrer">ITU‑R P.2040</a><a class="quiet" href="https://docs.openems.de/en/latest/intro.html" target="_blank" rel="noopener noreferrer">相关全波工具 openEMS</a><a class="quiet" href="/slab-fdtd.ts" download="slab-fdtd.ts">下载 MIT 源码</a></div>
+    <p>蓝线为数值振幅，阴影为平板，虚线为解析透射振幅。此实验限于一维平板。</p>
+    <div class="trace-actions"><a class="quiet" href="https://ieeexplore.ieee.org/abstract/document/1138693" target="_blank" rel="noopener noreferrer">Yee 方法</a><a class="quiet" href="https://www.itu.int/rec/R-REC-P.2040-4-202509-I/en" target="_blank" rel="noopener noreferrer">ITU‑R P.2040</a><a class="quiet" href="https://docs.openems.de/en/latest/intro.html" target="_blank" rel="noopener noreferrer">openEMS</a><a class="quiet" href="/slab-fdtd.ts" download="slab-fdtd.ts">下载 MIT 源码</a></div>
   </details>
-  <details class="model-details"><summary>这些覆盖数字有多准？</summary><p>主视图使用 Sionna RT 的计算样点。材料、楼板与天线参数的误差会影响结果，住宅精度仍需用现场 RSSI 验证。中继和 Mesh 尚缺少接入与回程的联合求解。</p><p>「科学验证」可导入实测点，也保留距离衰减模型做对照。</p></details>
+  <details class="model-details"><summary>结果精度</summary><p>材料、楼板和天线参数会影响预测。住宅覆盖请用实测 RSSI 验证。</p></details>
 </section>
 <section class="panel experiment" aria-labelledby="experiment-title">
   <div class="experiment-head">
-    <div><h2 id="experiment-title"><span class="step">4</span> 科学验证</h2><p>先校准，再用独立实测点验证。用同一组坐标比较传播模型。</p></div>
+    <div><h2 id="experiment-title"><span class="step">4</span> 科学验证</h2><p>用一组测点校准，另一组验证预测。</p></div>
     <span id="validation-source" class="source">尚无实测数据</span>
   </div>
   <div class="experiment-controls">
@@ -166,17 +166,17 @@
       <label class="quiet file-label">导入 Sionna 测点预测<input type="file" id="validation-rays" accept=".json,application/json"></label>
       <button type="button" class="quiet" id="validation-report">导出验证报告</button>
     </div>
-    <p class="validation-how">使用同一台终端、固定主路由、频段、带宽和门的状态。导出文件只包含场景和坐标。用 <code>python run_sionna.py wifisim-validation.json --verify wifisim-validation-predictions.json</code> 计算后导回站点。</p>
+    <p class="validation-how">测量时保持终端、路由、信道和门的状态一致。运行 <code>python run_sionna.py wifisim-validation.json --verify wifisim-validation-predictions.json</code> 后导入预测。</p>
     <div id="validation-metrics" class="validation-metrics"></div>
     <div class="validation-plots">
       <div class="validation-chart"><h3>参考与预测</h3><p>点越靠近对角线，预测越接近参考值。</p><div id="plot-legend" class="plot-legend"></div><canvas id="validation-plot" aria-label="横轴为参考 RSSI，纵轴为预测 RSSI 的留出测点散点图"></canvas></div>
       <div class="validation-chart validation-points"><h3>误差最大的留出点</h3><p>误差 = 预测 − 参考。正值表示高估信号。</p><div id="validation-points"></div></div>
     </div>
-    <div class="experiment-controls"><button type="button" class="quiet" id="validation-map">在三维模型看误差</button><label>用于误差图的模型 <select id="validation-model"><option value="corrected">校准后快速模型</option><option value="baseline">快速模型</option></select></label></div>
+    <div class="experiment-controls"><button type="button" class="quiet" id="validation-map">查看三维误差</button><label>误差模型 <select id="validation-model"><option value="corrected">校准后快速模型</option><option value="baseline">快速模型</option></select></label></div>
   </div>
   <p id="validation-status" class="notice" role="status"></p>
-  <details class="model-details" id="public-benchmark"><summary>查看公开实测基准</summary>
-    <p>2.4 GHz 空置办公室。每次留出一个完整 AP 摆位，用其余摆位拟合距离衰减基线。该结果用于说明距离基线的误差范围，住宅与射线追踪需用对应数据验证。</p>
+  <details class="model-details" id="public-benchmark"><summary>公开实测基准</summary>
+    <p>2.4 GHz 空置办公室。每轮留出一个 AP 摆位，其余摆位用于拟合距离衰减。该误差仅适用于此基准。</p>
     <div id="public-metrics" class="validation-metrics"></div>
     <div id="public-folds" class="public-folds" aria-label="各 AP 摆位的留出平均绝对误差"></div>
     <div class="trace-actions"><a class="quiet" href="https://zenodo.org/records/20411480" target="_blank" rel="noopener noreferrer">数据来源</a><a class="quiet" href="/benchmark_public.py" download="benchmark_public.py">下载复跑脚本</a></div>
@@ -187,32 +187,32 @@
   <div class="dialog-head"><div><h2 id="router-title"></h2><p id="router-description"></p></div><button type="button" class="close" data-close="router-dialog" aria-label="关闭">×</button></div>
   <canvas id="router-canvas"></canvas>
   <div class="router-toolbar"><strong id="router-size" aria-label="机身尺寸"></strong><div role="group" aria-label="旋转路由器"><button type="button" id="router-left" class="quiet">向左转</button><button type="button" id="router-right" class="quiet">向右转</button></div></div>
-  <p class="dialog-note">机身按公开尺寸绘制，天线长度和外观细节为近似示意。<a data-router-spec target="_blank" rel="noopener noreferrer">TP-Link 产品规格</a></p>
+  <p class="dialog-note">机身按公开尺寸绘制，天线和细节为示意。<a data-router-spec target="_blank" rel="noopener noreferrer">TP-Link 产品规格</a></p>
 </dialog>
 <dialog id="photo-dialog"><form id="photo-form">
-  <div class="dialog-head"><div><h2>用 Kimi 建立户型</h2><p>上传多角度照片并提供已知尺寸，生成带门窗、楼梯和可见家具的3D草模。多层请按上传顺序注明楼层，并补拍楼梯和挑空。</p></div><button type="button" class="close" data-close="photo-dialog" aria-label="关闭">×</button></div>
+  <div class="dialog-head"><div><h2>用 Kimi 建立户型</h2><p>上传多角度照片。多层请注明楼层，并补拍楼梯与挑空。</p></div><button type="button" class="close" data-close="photo-dialog" aria-label="关闭">×</button></div>
   <div class="pickers"><label class="quiet file-label">手机拍照<input id="camera" type="file" accept="image/*" capture="environment"></label><label class="quiet file-label">选择照片<input id="photos" type="file" accept="image/*" multiple></label></div>
   <div id="thumbnails" class="thumbnails" aria-live="polite"></div>
   <div class="scale-row"><label>已知实际长度（m）<input id="reference-length" type="number" min=".2" max="100" step="any" placeholder="例如 4.2"></label><label>对应的墙或开口<input id="reference-object" maxlength="120" placeholder="例如照片 1 中两扇窗之间的客厅墙"></label></div>
   <label>各层和拍摄方向<textarea id="description" maxlength="720" rows="3" placeholder="例如：图 1–2 是一楼、图 3 是夹层。客厅宽 4.2 米，夹层为木楼板，楼梯开口在后侧。"></textarea></label>
   <div class="credential-row"><label>Kimi 开放平台 API Key<input id="api-key" type="password" autocomplete="off" required placeholder="输入 API Key"></label><label>账号地区<select id="region"><option value="cn">中国站</option><option value="global">国际站</option></select></label></div>
-  <p class="dialog-note">点击生成后，应用会将所选照片、备注和本次 API 请求转发给 Moonshot。应用不会保存照片或 Key。调用可能产生费用。</p>
+  <p class="dialog-note">照片和备注将发送给 Moonshot。应用不会保存照片或密钥。调用可能收费。</p>
   <p id="photo-status" class="notice" role="status"></p>
   <div class="dialog-actions"><button type="submit" class="primary" id="generate">用 Kimi 生成</button></div>
 </form></dialog>
 <dialog id="edit-dialog"><form id="edit-form">
-  <div class="dialog-head"><div><h2>编辑户型</h2><p>用现场测量核对尺寸，并修正各层的墙、门和楼板。</p></div><button type="button" class="close" data-close="edit-dialog" aria-label="关闭">×</button></div>
+  <div class="dialog-head"><div><h2>编辑户型</h2><p>按现场尺寸修正墙、门和楼板。</p></div><button type="button" class="close" data-close="edit-dialog" aria-label="关闭">×</button></div>
   <div class="dimensions"><label>宽度（m）<input type="number" id="width" min="1.5" max="100" step="any" required></label><label>进深（m）<input type="number" id="depth" min="1.5" max="100" step="any" required></label><label>一楼层高（m）<input type="number" id="height" min="1.7" max="8" step="any" required></label></div>
   <div id="wall-editor"></div>
-  <details><summary>编辑房间、墙线、门窗、楼梯与家具 JSON</summary><label class="json-editor">场景坐标，单位为米<textarea id="geometry" rows="12" spellcheck="false"></textarea></label></details>
+  <details><summary>编辑户型 JSON</summary><label class="json-editor">场景坐标，单位为米<textarea id="geometry" rows="12" spellcheck="false"></textarea></label></details>
   <p id="edit-status" class="notice" role="status"></p>
   <div class="dialog-actions"><button class="primary" type="submit">应用户型</button></div>
 </form></dialog>
 <dialog id="advice-dialog"><form id="advice-form">
-  <div class="dialog-head"><div><h2>问 Kimi 怎么买</h2><p>结合你的预算和可用的射线追踪结果，生成选购与实测建议。</p></div><button type="button" class="close" data-close="advice-dialog" aria-label="关闭">×</button></div>
+  <div class="dialog-head"><div><h2>问 Kimi 怎么买</h2><p>结合预算与覆盖结果，获取选购和测量建议。</p></div><button type="button" class="close" data-close="advice-dialog" aria-label="关闭">×</button></div>
   <label>预算与使用需求<textarea id="needs" maxlength="1000" rows="3" placeholder="例如：预算新台币 4,000 元、书房要开视讯、不方便走网线。"></textarea></label>
   <div class="credential-row"><label>Kimi 开放平台 API Key<input id="advice-key" type="password" autocomplete="off" required placeholder="输入 API Key"></label><label>账号地区<select id="advice-region"><option value="cn">中国站</option><option value="global">国际站</option></select></label></div>
-  <p class="dialog-note">生成时只发送可用的射线追踪摘要与填写的需求。调用可能产生费用。</p>
+  <p class="dialog-note">需求和仿真摘要将发送给 Moonshot。调用可能收费。</p>
   <p id="advice-status" class="notice" role="status"></p>
   <p id="advice-text" class="advice-text" aria-live="polite" hidden></p>
   <div class="dialog-actions"><button type="submit" class="primary" id="ask-kimi">生成选购建议</button></div>

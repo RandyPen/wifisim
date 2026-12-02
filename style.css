@@ -52,8 +52,19 @@ dialog{width:min(625px,calc(100% - 24px));max-height:90dvh;border:1px solid #d6e
 .viewer-footer{row-gap:5px;padding-block:8px}
 .viewer-readout{flex-basis:100%;min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:5px 9px}
 #point-readout{flex:1 1 200px;min-width:0;line-height:1.45}
+.viewer-readout:has(#point-readout:empty):has(#viewer-solve-action[hidden]){display:none}
 .settings .router-evidence details{margin:0}
 .router-evidence details[open] summary{margin-bottom:5px}
+.router-select{position:relative;display:block;color:#46657b}
+.router-select select{appearance:none;display:block;min-height:40px;padding-inline:10px 34px;cursor:pointer}
+.router-select::after{
+  content:'';position:absolute;inset-inline-end:13px;top:50%;width:7px;height:7px;
+  border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none;
+}
+.router-select:hover select{border-color:#8da9bf}
+.router-select:focus-within{color:var(--blue)}
+.router-select:focus-within select{border-color:var(--blue)}
+@media(forced-colors:active){.router-select select{appearance:auto;padding-inline-end:7px}.router-select::after{display:none}}
 .section-charts figure{display:grid;grid-template-rows:minmax(30px,auto) auto;align-content:start}
 .section-charts figcaption{align-self:end;line-height:1.35}
 .section-meta{align-items:baseline;column-gap:12px}
