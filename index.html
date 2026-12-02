@@ -72,6 +72,22 @@
   <a class="quiet settings-jump" href="#planning-controls">户型与 WiFi 设置</a>
   <div class="view-controls"><label id="floor-control" hidden>楼层 <select id="floors" aria-label="选择楼层"></select></label><div id="views" class="views" role="group" aria-label="视图"><button type="button" data-view="building" aria-pressed="true">整栋 3D</button><button type="button" data-view="3d" aria-pressed="false">单层 3D</button><button type="button" data-view="2d" aria-pressed="false">平面热图</button></div></div></div>
   <div class="map-status" aria-label="当前仿真设置"><span id="map-band">5 GHz</span><span id="map-mode">单路由器</span><span id="solver-status" aria-live="polite"></span></div>
+  <div class="device-placement" role="group" aria-label="设备楼层与摆位">
+    <div class="device-placement-card" id="placement-card-main">
+      <div class="device-placement-name"><strong>主路由</strong><span id="current-floor-main"></span></div>
+      <label id="target-floor-label-main">目标楼层<select id="target-floor-main" aria-label="主路由目标楼层"></select></label>
+      <button type="button" class="quiet" id="move-main" aria-pressed="false">放置主路由</button>
+    </div>
+    <div class="device-placement-card" id="placement-card-relay" hidden>
+      <div class="device-placement-name"><strong id="relay-placement-name">无线节点</strong><span id="current-floor-relay"></span></div>
+      <label id="target-floor-label-relay">目标楼层<select id="target-floor-relay" aria-label="无线节点目标楼层"></select></label>
+      <button type="button" class="quiet" id="move-relay" aria-pressed="false">放置无线节点</button>
+    </div>
+    <div id="move-floor-tools" class="move-floor-tools" hidden>
+      <p id="move-floor-status" role="status"></p>
+      <button type="button" class="quiet" id="cancel-move">取消摆位</button>
+    </div>
+  </div>
   <div class="viewport" id="viewport"><canvas id="map" aria-label="户型与预测热图"></canvas>
     <div class="map-legend" id="map-legend"><span>信号强度</span><div class="gradient"></div><div class="legend-scale"><span>≤−90</span><span>≥−25 dBm</span></div></div>
     <div id="building-controls" class="building-controls"><button type="button" id="rotate-left" aria-label="向左旋转模型">↶</button><button type="button" id="rotate-right" aria-label="向右旋转模型">↷</button></div>
@@ -79,16 +95,12 @@
     <div class="map-compass" id="compass" aria-hidden="true"><span>N</span>↑</div>
   </div>
   <div class="viewer-footer">
-    <div class="map-controls" id="tools" role="group" aria-label="平面图操作"><button type="button" data-tool="probe" aria-pressed="true">⦿ 测点</button><button type="button" data-tool="main" aria-pressed="false">● 移动路由</button><button type="button" id="move-relay" data-tool="relay" aria-pressed="false">◆ 移动节点</button></div>
+    <div class="map-controls"><button type="button" id="probe-tool" aria-pressed="true">⦿ 测点</button></div>
     <div id="section-controls" class="section-controls">
       <label id="interior-control"><input type="checkbox" id="interior-toggle" checked> 室内模型</label>
       <label id="volume-control"><input type="checkbox" id="volume-toggle" aria-describedby="volume-status"> 三维信号点云</label>
       <label id="weak-filter"><input type="checkbox" id="weak-only"> 只看弱信号</label>
       <label><input type="checkbox" id="section-toggle" aria-controls="section-panel"> 信号剖面</label>
-    </div>
-    <div id="move-floor-tools" class="move-floor-tools" hidden>
-      <label id="move-floor-label" class="viewer-solver">目标楼层 <select id="move-floor"></select></label>
-      <p id="move-floor-status" role="status"></p>
     </div>
     <p id="volume-status" class="volume-status" hidden></p>
     <div class="viewer-readout"><div id="point-readout" aria-live="polite"></div></div>

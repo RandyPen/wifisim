@@ -20,18 +20,21 @@ const canvas=el<HTMLCanvasElement>('map');
 const ctx=canvas.getContext('2d');
 if(!ctx) throw new Error('当前浏览器无法显示户型画布。');
 const map = ctx;
-const bands = el('bands'), modes=el('modes'), views=el('views'), mapTools=el('tools');
+const bands = el('bands'), modes=el('modes'), views=el('views');
 const config:Record<Mode,string>={single:'单路由器',repeater:'路由器 + 中继器',mesh:'双节点无线 Mesh'};
 const modeList=Object.keys(config) as Mode[];
 const examplePicker=el<HTMLSelectElement>('examples'), floorPicker=el<HTMLSelectElement>('floors');
-const moveFloorPicker=el<HTMLSelectElement>('move-floor');
+const placementDevices=['main','relay'] as const;
+const targetFloors={main:el<HTMLSelectElement>('target-floor-main'),relay:el<HTMLSelectElement>('target-floor-relay')};
+const moveButtons={main:el<HTMLButtonElement>('move-main'),relay:el<HTMLButtonElement>('move-relay')};
 const initial=examples.apartment;
 let scene=structuredClone(initial.scene);
 let example='apartment', floorLevel=0;
 let origin=initial.name;
-let band:Band=5, mode:Mode='single', view='building', mapTool='probe', power=20, target=-67;
+let band:Band=5, mode:Mode='single', view='building', mapTool:PlacementDevice|'probe'='probe', power=20, target=-67;
 let moveFeedback='';
 let main=initial.main, relay=initial.relay, probe=initial.probe;
+const targetLevel:Record<PlacementDevice,number>={main:0,relay:0};
 const blankPlacement=():Record<PlacementDevice,Placement>=>({main:{rule:'free',heightLocked:false,ethernetRequired:false},relay:{rule:'free',heightLocked:false,ethernetRequired:false}});
 let placement=blankPlacement(), placementDevice:PlacementDevice='main', bearingLocked=false;
 let candidates:Candidate[]=[], markingCandidate:Pick<Candidate,'label'|'ethernet'>|undefined, focus:Point|undefined;
@@ -99,9 +102,10 @@ function requestCoverage(settings:CoverageSettings,key:string){
 const inside=(p:Point)=>floorsOf(scene)[levelOf(p)]?.rooms.some(r=>contains(r,p));
 const center=(r:Scene['rooms'][number],level=0):Point=>({x:r.x+r.w/2,y:r.y+r.h/2,level});
 function syncFloors(){
-  for(const picker of [floorPicker,moveFloorPicker]){
+  for(const picker of [floorPicker,...Object.values(targetFloors)]){
     picker.replaceChildren(...floorsOf(scene).map((_,i)=>new Option(floorName(scene,i),String(i))));
   }
+  for(const role of placementDevices) targetLevel[role]=levelOf(placed(role));
   el('floor-control').hidden=floorPicker.options.length===1;
   examplePicker.value=example;
 }
@@ -551,7 +555,40 @@ function moveNode(role:PlacementDevice,position:Point){
   const next={x:destination.x,y:destination.y,level:levelOf(destination),antennaHeight:current.antennaHeight};
   if(role==='main') main=next;
   else {relay=next;if(mode==='single') mode='mesh';}
+  targetLevel[role]=levelOf(next);
   return '';
+}
+function renderDevicePlacement(){
+  el('placement-card-relay').hidden=mode==='single';
+  el('relay-placement-name').textContent=moveLabel('relay');
+  const moving=mapTool==='main'||mapTool==='relay';
+  el('probe-tool').setAttribute('aria-pressed',String(!moving));
+  for(const role of placementDevices){
+    const locked=placement[role].rule==='fixed',active=mapTool===role,label=moveLabel(role);
+    el(`placement-card-${role}`).classList.toggle('active',active);
+    el(`current-floor-${role}`).textContent=`当前位置 · ${floorName(scene,levelOf(placed(role)))}${locked?' · 已锁定':''}`;
+    el(`target-floor-label-${role}`).hidden=targetFloors[role].options.length===1;
+    targetFloors[role].value=String(targetLevel[role]);
+    targetFloors[role].disabled=locked;
+    targetFloors[role].setAttribute('aria-label',`${label}目标楼层`);
+    moveButtons[role].textContent=`放置${label}`;
+    moveButtons[role].disabled=locked;
+    moveButtons[role].setAttribute('aria-pressed',String(active));
+  }
+  const status=el('move-floor-status');
+  let instruction=moveFeedback;
+  if(!instruction&&(mapTool==='main'||mapTool==='relay')){
+    const role=mapTool,level=targetLevel[role];
+    const floor=floorName(scene,level),label=moveLabel(role);
+    instruction=placement[role].rule==='candidates'
+      ? availableCandidates(role).some(candidate=>levelOf(candidate)===level)
+        ? `点击${floor}的候选点放置${label}。`
+        : `${floor}没有符合条件的候选点。可改选楼层，或在「摆位与插座」中添加。`
+      : `点击${floor}平面图上的房间放置${label}。`;
+  }
+  if(status.textContent!==instruction) status.textContent=instruction;
+  el('move-floor-tools').hidden=!instruction;
+  el('cancel-move').hidden=!moving;
 }
 function renderPlacement(){
   const role=placementDevice,node=placed(role),settings=placement[role],active=availableCandidates(role);
@@ -566,10 +603,6 @@ function renderPlacement(){
   el('placement-bearing-control').hidden=role!=='main';
   el('placement-wire-control').hidden=role!=='main'||settings.rule!=='candidates';
   for(const id of ['antenna-azimuth','antenna-tilt']) el<HTMLInputElement>(id).disabled=bearingLocked;
-  for(const role of ['main','relay'] as const){
-    const button=mapTools.querySelector<HTMLButtonElement>(`[data-tool="${role}"]`)!;
-    button.disabled=placement[role].rule==='fixed';button.title=button.disabled?'位置已锁定':'';
-  }
   el('candidate-cancel').hidden=!markingCandidate;
   el('placement-focus').hidden=!focus;
   const current=candidates.find(candidate=>samePosition(candidate,node));
@@ -590,7 +623,8 @@ function renderPlacement(){
 }
 function render(){
   renderPlacement();
-  pressed(bands,'band',String(band));pressed(modes,'mode',mode);pressed(views,'view',view);pressed(mapTools,'tool',mapTool);
+  renderDevicePlacement();
+  pressed(bands,'band',String(band));pressed(modes,'mode',mode);pressed(views,'view',view);
   const settings=coverageSettings(),id=JSON.stringify(settings);
   requestCoverage(settings,id);
   renderWorkflow();
@@ -630,17 +664,6 @@ function render(){
   el('source').lastChild!.textContent=' '+origin;
   const floor=floorsOf(scene)[floorLevel], floorCount=floorPicker.options.length;
   floorPicker.value=String(floorLevel);
-  moveFloorPicker.value=String(floorLevel);
-  el('move-relay').textContent=mode==='repeater'?'◆ 移动中继器':'◆ 移动节点';
-  const moving=mapTool==='main'||mapTool==='relay';
-  el('move-floor-tools').hidden=!moving;
-  el('move-floor-label').hidden=floorCount===1;
-  if(mapTool==='main'||mapTool==='relay'){
-    const status=el('move-floor-status');
-    const action=placement[mapTool].rule==='candidates'?'候选点':'平面图';
-    const instruction=moveFeedback||`点击${floorName(scene,floorLevel)}${action}放置${moveLabel(mapTool)}。`;
-    if(status.textContent!==instruction) status.textContent=instruction;
-  }
   el('scene-meta').textContent=floorCount===1
     ? `${numberText(scene.width)} × ${numberText(scene.depth)} m · ${floor.rooms.length} 个区域`
     : `共 ${floorCount} 层 · 本层高 ${numberText(floor.height)} m · 主路由在${floorName(scene,levelOf(main))}`;
@@ -932,6 +955,7 @@ function loadExample(id:string){
 function resetPlacement(){
   placement=blankPlacement();placementDevice='main';bearingLocked=false;
   candidates=[];focus=undefined;markingCandidate=undefined;
+  mapTool='probe';moveFeedback='';
   el('placement-status').textContent='';
   el<HTMLFormElement>('candidate-form').reset();
 }
@@ -943,13 +967,10 @@ examplePicker.addEventListener('change',()=>{
 floorPicker.addEventListener('change',()=>{
   floorLevel=Number(floorPicker.value);
   moveFeedback='';
-  if(view==='building') view='3d';
+  if(mapTool==='main'||mapTool==='relay'){targetLevel[mapTool]=floorLevel;view='2d';}
+  else if(view==='building') view='3d';
   probe=center(floorsOf(scene)[floorLevel].rooms[0],floorLevel);
   render();
-});
-moveFloorPicker.addEventListener('change',()=>{
-  view='2d';floorPicker.value=moveFloorPicker.value;
-  floorPicker.dispatchEvent(new Event('change'));
 });
 function grouped(root:HTMLElement,key:string,fn:(value:string)=>void){
   root.addEventListener('click',event=>{
@@ -970,23 +991,37 @@ routerPicker.addEventListener('change',()=>{
 
 grouped(modes,'mode',v=>{
   mode=v as Mode;
+  moveFeedback='';
   if(mode==='single'&&mapTool==='relay') mapTool='probe';
 });
 grouped(views,'view',v=>{
   view=v;
-  if(view==='building'&&(mapTool==='main'||mapTool==='relay')) mapTool='probe';
+  if(view!=='2d'&&(mapTool==='main'||mapTool==='relay')){mapTool='probe';moveFeedback='';}
 });
-grouped(mapTools,'tool',v=>{
-  const startFromBuilding=view==='building';
-  moveFeedback='';
-  markingCandidate=undefined;el('placement-status').textContent='';mapTool=v;
-  if(v!=='probe'||view==='building') view='2d';
-  if(v==='main'||v==='relay'){
-    placementDevice=v;
-    if(startFromBuilding) floorLevel=levelOf(placed(v));
-    if(placement[v].rule==='candidates') el<HTMLDetailsElement>('placement').open=true;
-    if(v==='relay'&&placement.relay.rule==='free'&&mode==='single') mode='mesh';
-  }
+function beginPlacement(role:PlacementDevice,level:number){
+  if(placement[role].rule==='fixed'||(role==='relay'&&mode==='single')) return;
+  mapTool=placementDevice=role;
+  targetLevel[role]=floorLevel=level;
+  view='2d';sectionEnabled=false;volumeEnabled=false;validationOverlay=false;
+  moveFeedback='';markingCandidate=undefined;el('placement-status').textContent='';
+  if(placement[role].rule==='candidates') el<HTMLDetailsElement>('placement').open=true;
+  render();
+}
+for(const role of placementDevices){
+  targetFloors[role].addEventListener('change',()=>beginPlacement(role,Number(targetFloors[role].value)));
+  moveButtons[role].addEventListener('click',()=>beginPlacement(role,targetLevel[role]));
+}
+el('cancel-move').addEventListener('click',()=>{
+  if(mapTool!=='main'&&mapTool!=='relay') return;
+  const role=mapTool;
+  targetLevel[role]=levelOf(placed(role));
+  mapTool='probe';moveFeedback='';render();
+  moveButtons[role].focus({preventScroll:true});
+});
+el('probe-tool').addEventListener('click',()=>{
+  mapTool='probe';markingCandidate=undefined;moveFeedback='';
+  if(view==='building') view='2d';
+  render();
 });
 el('placement').addEventListener('toggle',drawSoon);
 el<HTMLSelectElement>('placement-device').addEventListener('change',event=>{
@@ -995,7 +1030,10 @@ el<HTMLSelectElement>('placement-device').addEventListener('change',event=>{
 el<HTMLSelectElement>('placement-rule').addEventListener('change',event=>{
   const rule=(event.currentTarget as HTMLSelectElement).value as PlacementRule;
   placement[placementDevice].rule=rule;
-  if(rule==='fixed'&&mapTool===placementDevice) mapTool='probe';
+  if(rule==='fixed'){
+    targetLevel[placementDevice]=levelOf(placed(placementDevice));
+    if(mapTool===placementDevice){mapTool='probe';moveFeedback='';}
+  }
   el('placement-status').textContent='';render();
 });
 for(const [id,key] of [['placement-height-lock','heightLocked'],['placement-wire','ethernetRequired']] as const){
@@ -1025,7 +1063,10 @@ el('placement-candidates').addEventListener('click',event=>{
   const candidate=candidates[Number(button.dataset.candidate)];
   if(!candidate) return;
   const error=moveNode(placementDevice,candidate);
-  if(!error){floorLevel=levelOf(candidate);view='2d';mapTool='probe';markingCandidate=undefined;}
+  if(!error){
+    floorLevel=levelOf(placed(placementDevice));view='2d';mapTool='probe';markingCandidate=undefined;
+    moveFeedback=`已将${moveLabel(placementDevice)}放在${floorName(scene,floorLevel)}。`;
+  }
   el('placement-status').textContent=error||`已将${placementLabel(placementDevice)}摆到${candidate.label}。`;render();
 });
 el<HTMLFormElement>('candidate-form').addEventListener('submit',event=>{
@@ -1033,7 +1074,7 @@ el<HTMLFormElement>('candidate-form').addEventListener('submit',event=>{
   const label=el<HTMLInputElement>('candidate-name').value.trim();
   if(!label){el('placement-status').textContent='请填写候选点名称。';return;}
   markingCandidate={label,ethernet:el<HTMLSelectElement>('candidate-access').value==='ethernet'};
-  view='2d';mapTool='probe';
+  view='2d';mapTool='probe';moveFeedback='';
   el('placement-status').textContent=`在所选楼层的平面图上点击，标记「${label}」。`;render();
   el('viewport').scrollIntoView({block:'nearest'});
 });
@@ -1042,7 +1083,7 @@ el('candidate-cancel').addEventListener('click',()=>{
 });
 el('placement-focus').addEventListener('click',()=>{
   if(!focus) return;
-  probe=focus;floorLevel=levelOf(probe);view='2d';mapTool='probe';markingCandidate=undefined;
+  probe=focus;floorLevel=levelOf(probe);view='2d';mapTool='probe';markingCandidate=undefined;moveFeedback='';
   if(sectionEnabled) cutLocation=probe;
   el('placement-status').textContent='已定位到夹层书桌。';render();
 });
@@ -1130,8 +1171,9 @@ canvas.addEventListener('click',event=>{
     el('placement-status').textContent=`已标记「${markingCandidate.label}」。`;
     markingCandidate=undefined;el<HTMLFormElement>('candidate-form').reset();
   }else if(mapTool==='main'||mapTool==='relay'){
-    const error=moveNode(mapTool,p);
-    moveFeedback=error||`已将${moveLabel(mapTool)}放在${floorName(scene,floorLevel)}。`;
+    const role=mapTool,error=moveNode(role,p);
+    moveFeedback=error||`已将${moveLabel(role)}放在${floorName(scene,levelOf(placed(role)))}。`;
+    if(!error) mapTool='probe';
   }else if(inside(p)){
     probe=p;
     if(sectionEnabled) cutLocation=probe;
@@ -1178,7 +1220,7 @@ el('science-edit').addEventListener('click',()=>el('edit').click());
 el('coverage-floors').addEventListener('click',event=>{
   const level=(event.target as HTMLElement).closest<HTMLButtonElement>('[data-coverage-floor]')?.dataset.coverageFloor;
   if(level===undefined) return;
-  view='2d';mapTool='probe';sectionEnabled=false;validationOverlay=false;
+  view='2d';mapTool='probe';moveFeedback='';sectionEnabled=false;validationOverlay=false;
   floorPicker.value=level;floorPicker.dispatchEvent(new Event('change'));
   el('workbench').focus({preventScroll:true});el('workbench').scrollIntoView({block:'start'});
 });
