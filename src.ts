@@ -657,24 +657,37 @@ function render(){
   el('point-readout').textContent=whole&&validationOverlay&&experiment?(experiment.synthetic?'合成数据 · ':'实测留出点 · ')+metricNames[evaluationModel]+'误差 · 拖动旋转':readout;
   traceSummary=trace?summarizeTrace(trace,scene,target):[];
   const totals=traceSummary.reduce((sum,row)=>({good:sum.good+row.good,total:sum.total+row.total,missing:sum.missing+row.missing}),{good:0,total:0,missing:0});
-  el('result-grid').replaceChildren(...modeList.map(item=>{
-    const card=document.createElement('article');card.className='result-item'+(mode===item?' current':'');
-    const title=document.createElement('strong');title.textContent=config[item];
-    const value=document.createElement('p');
-    if(item==='single'&&trace){
-      value.textContent=trace.complete&&totals.total
-        ? `${totals.good}/${totals.total} 点达标${totals.missing?` · ${totals.missing} 点无结果`:''}`
-        : '统计覆盖率需新版结果。';
-      if(trace.complete&&totals.total){
-        const byFloor=document.createElement('p');byFloor.className='floor-breakdown';
-        byFloor.textContent=traceSummary.map((row,level)=>`${floorName(scene,level)} ${row.good}/${row.total}`).join(' · ');
-        card.append(title,value,byFloor);return card;
-      }
-    } else value.textContent=item==='single'?'待导入结果':'待联合求解';
-    card.append(title,value);return card;
-  }));
+  const configText=[hardware?.name??'自定义天线',`${band} GHz`,config[mode],`门槛 ${target} dBm`].join(' · ');
+  el('coverage-config').textContent=configText;
+  const result=document.createElement('article');result.className='result-item current coverage-total';
+  const mainMetric=document.createElement('strong'),detail=document.createElement('p');
+  if(trace?.complete&&totals.total){
+    mainMetric.textContent=`${totals.good}/${totals.total} 个预测采样点达标`;
+    detail.textContent=`低于门槛 ${totals.total-totals.good-totals.missing} 点 · 无结果 ${totals.missing} 点`;
+  }else{
+    mainMetric.textContent=trace?'请用新版结果统计覆盖':mode==='single'?'当前配置待求解':'接入与回程待联合求解';
+    detail.textContent=trace?'主图仍可查看已有样点。':mode==='single'?'运行求解脚本并导入结果。':'';
+  }
+  result.append(mainMetric);if(detail.textContent) result.append(detail);
+  el('result-grid').replaceChildren(result);
+  const coverageFloors=el('coverage-floors');
+  coverageFloors.hidden=!trace?.complete||!totals.total;
+  coverageFloors.replaceChildren(...(trace?.complete?traceSummary.map((row,level)=>{
+    const samples=traceFloor(trace,scene,level).flatMap(point=>point.signal===null?[]:[point.signal]).sort((a,b)=>a-b);
+    const middle=Math.floor(samples.length/2);
+    const median=samples.length?(samples[Math.floor((samples.length-1)/2)]+samples[middle])/2:undefined;
+    const button=document.createElement('button');button.type='button';button.className='coverage-floor';button.dataset.coverageFloor=String(level);
+    button.setAttribute('aria-label',`查看${floorName(scene,level)}热图`);
+    const heading=document.createElement('strong');heading.textContent=floorName(scene,level);
+    const counts=document.createElement('span');counts.textContent=row.total?`达标 ${row.good}/${row.total} · 无结果 ${row.missing}`:'无采样点';
+    const signal=document.createElement('span');signal.textContent=median===undefined?'信号中位数 —':`信号中位数 ${db(median)} · 余量 ${median-target>=0?'+':''}${Math.round(median-target)} dB`;
+    button.append(heading,counts,signal);return button;
+  }):[]));
   el('method').hidden=!trace?.complete;
-  el('method').textContent=`达标门槛 ${target} dBm · 各层取最接近离地 1.15 m 的采样面`;
+  el('method').textContent='按最接近离地 1.15 m 的采样面统计。中位数和余量仅使用有结果的采样点。';
+  el('science-input').textContent=`户型来源 · ${origin}`;
+  el('science-solver').textContent=trace?`${solverNames[trace.solver]} · ${trace.step} m 网格 · ${trace.source}`:'当前配置待求解';
+  el('science-validation').textContent=experiment?(experiment.synthetic?'当前使用合成数据':'已导入本宅实测'):'尚无本宅实测';
   renderValidation();
   draw();
 }
@@ -711,6 +724,18 @@ function renderValidation(){
   const calibration=evaluated.length-holdout.length;
   source.textContent=(dataset.synthetic?'合成演示 · 非实测':'实测 CSV')+` · ${calibration} 校准 / ${holdout.length} 留出`;
   const models:MetricKey[]=dataset.rays?['baseline','corrected','ray','rayCorrected']:['baseline','corrected'];
+  if(!models.includes(evaluationModel)) evaluationModel='corrected';
+  const selected=stats(common,evaluationModel,target);
+  el('validation-overview').replaceChildren(...[
+    ['平均绝对误差',selected.mae===null?'—':`${selected.mae.toFixed(1)} dB`],
+    ['独立验证点',`${selected.n}/${holdout.length}`],
+    ['门槛误判',selected.n?`${selected.misses} 点`:'—']
+  ].map(([label,value])=>{
+    const card=document.createElement('article');card.className='metric-card';
+    const heading=document.createElement('strong');heading.textContent=label;
+    const figure=document.createElement('b');figure.textContent=value;
+    card.append(heading,figure);return card;
+  }));
   chartKeys=dataset.rays?['corrected','rayCorrected']:['corrected'];
   el('plot-legend').replaceChildren(...chartKeys.map(key=>{
     const caption=document.createElement('span'),dot=document.createElement('i');
@@ -729,7 +754,6 @@ function renderValidation(){
     box.append(heading,value,row,coverage);return box;
   }));
   const selector=el<HTMLSelectElement>('validation-model');
-  if(!models.includes(evaluationModel)) evaluationModel='corrected';
   selector.replaceChildren(...models.map(key=>new Option(metricNames[key],key,false,key===evaluationModel)));
   const ranked=common.filter(row=>row[evaluationModel]!==undefined).sort((a,b)=>Math.abs(b[evaluationModel]!-b.measured)-Math.abs(a[evaluationModel]!-a.measured)).slice(0,7);
   const table=document.createElement('table');
@@ -1108,7 +1132,15 @@ for(const [id,key] of [['antenna-azimuth','azimuth'],['antenna-tilt','tilt']] as
 function openRayTools(){
   const section=el<HTMLDetailsElement>('ray-trace');section.open=true;section.scrollIntoView({block:'center'});
 }
-for(const id of ['show-ray-tools','viewer-solve-action']) el(id).addEventListener('click',openRayTools);
+for(const id of ['show-ray-tools','viewer-solve-action','science-solve']) el(id).addEventListener('click',openRayTools);
+el('science-edit').addEventListener('click',()=>el('edit').click());
+el('coverage-floors').addEventListener('click',event=>{
+  const level=(event.target as HTMLElement).closest<HTMLButtonElement>('[data-coverage-floor]')?.dataset.coverageFloor;
+  if(level===undefined) return;
+  view='2d';mapTool='probe';sectionEnabled=false;validationOverlay=false;
+  floorPicker.value=level;floorPicker.dispatchEvent(new Event('change'));
+  el('workbench').focus({preventScroll:true});el('workbench').scrollIntoView({block:'start'});
+});
 el('reset').addEventListener('click',()=>{
   band=5;mode='single';power=20;target=-67;antenna={...defaultAntenna};
   gridSolver='radio-map';gridSolverPicker.value=gridSolver;

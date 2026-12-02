@@ -123,9 +123,18 @@
 </section>
 </div>
 <section class="panel results" aria-labelledby="result-title">
-  <div class="result-heading"><div><h2 id="result-title"><span class="step">3</span> 覆盖结果</h2></div><div class="result-actions"><button type="button" class="quiet" id="show-ray-tools">求解步骤</button><button type="button" class="quiet" id="open-advice">问 Kimi 怎么买</button></div></div>
+  <div class="result-heading"><div><h2 id="result-title"><span class="step">3</span> 覆盖概览</h2><p id="coverage-config"></p></div><div class="result-actions"><button type="button" class="quiet" id="show-ray-tools">求解步骤</button><button type="button" class="quiet" id="open-advice">问 Kimi 怎么买</button></div></div>
   <div class="result-grid" id="result-grid"></div>
   <p class="method" id="method"></p>
+  <div id="coverage-floors" class="coverage-floors" aria-label="各楼层覆盖概览" hidden></div>
+  <details class="model-details" id="science-workflow" open>
+    <summary>AI4Science · 从照片到可验证预测</summary>
+    <ol class="science-stages">
+      <li><strong>AI 建模</strong><p id="science-input"></p><p>用照片估计墙、门和楼板。核对尺寸和材质后再求解。</p><button type="button" class="quiet" id="science-edit">核对户型</button></li>
+      <li><strong>物理仿真</strong><p id="science-solver"></p><p>用三维射线追踪计算接收功率。</p><button type="button" class="quiet" id="science-solve">查看求解与输入</button></li>
+      <li><strong>独立验证</strong><p id="science-validation"></p><p>用不同的测点校准与检验误差。</p><a class="quiet" href="#experiment-title">查看实测对照</a></li>
+    </ol>
+  </details>
   <details class="model-details" id="ray-trace"><summary>Sionna RT 射线追踪</summary>
     <p>网格功率累加各路径的功率。相干多径保留相位，并在 64 个信道内频点上取平均功率。公寓和 Loft 可用 C7 的 2.4 / 5 GHz，或 AX20、BE550 的 5 GHz 比较两种求解器。</p>
     <div class="trace-actions"><button type="button" class="quiet" id="rt-export">导出场景</button><a class="quiet" href="/run_sionna.py" download="run_sionna.py">下载运行脚本</a><label class="quiet file-label">导入结果<input type="file" id="rt-import" accept=".json,application/json"></label></div>
@@ -150,15 +159,20 @@
 </section>
 <section class="panel experiment" aria-labelledby="experiment-title">
   <div class="experiment-head">
-    <div><h2 id="experiment-title"><span class="step">4</span> 科学验证</h2><p>用一组测点校准，另一组验证预测。</p></div>
+    <div><h2 id="experiment-title" tabindex="-1"><span class="step">4</span> 实测对照</h2><p>用一组测点校准，另一组验证预测。</p></div>
     <span id="validation-source" class="source">尚无实测数据</span>
   </div>
   <div class="experiment-controls">
-    <label class="quiet file-label">导入实测 CSV<input type="file" id="validation-data" accept=".csv,text/csv"></label>
+    <label class="quiet file-label">导入本宅实测<input type="file" id="validation-data" accept=".csv,text/csv"></label>
     <button type="button" class="quiet" id="validation-template">CSV 模板</button>
-    <button type="button" class="quiet" id="validation-demo">加载合成演示</button>
+    <button type="button" class="quiet" id="validation-demo">试用合成数据</button>
   </div>
   <div id="validation-body" hidden>
+    <div class="validation-overview">
+      <label>评估模型 <select id="validation-model"><option value="corrected">校准后快速模型</option><option value="baseline">快速模型</option></select></label>
+      <div class="validation-metrics" id="validation-overview"></div>
+    </div>
+    <details class="model-details" id="validation-details"><summary>求解设置与模型对比</summary>
     <div class="experiment-config">
       <label>信道中心 <input id="validation-frequency" type="number" min="2400" max="7125" step="any" value="5180"> MHz</label>
       <label>信道带宽 <select id="validation-bandwidth"><option>20</option><option>40</option><option>80</option><option>160</option><option>320</option></select> MHz</label>
@@ -168,11 +182,12 @@
     </div>
     <p class="validation-how">测量时保持终端、路由、信道和门的状态一致。运行 <code>python run_sionna.py wifisim-validation.json --verify wifisim-validation-predictions.json</code> 后导入预测。</p>
     <div id="validation-metrics" class="validation-metrics"></div>
+    </details>
     <div class="validation-plots">
       <div class="validation-chart"><h3>参考与预测</h3><p>点越靠近对角线，预测越接近参考值。</p><div id="plot-legend" class="plot-legend"></div><canvas id="validation-plot" aria-label="横轴为参考 RSSI，纵轴为预测 RSSI 的留出测点散点图"></canvas></div>
       <div class="validation-chart validation-points"><h3>误差最大的留出点</h3><p>误差 = 预测 − 参考。正值表示高估信号。</p><div id="validation-points"></div></div>
     </div>
-    <div class="experiment-controls"><button type="button" class="quiet" id="validation-map">查看三维误差</button><label>误差模型 <select id="validation-model"><option value="corrected">校准后快速模型</option><option value="baseline">快速模型</option></select></label></div>
+    <div class="experiment-controls"><button type="button" class="quiet" id="validation-map">查看三维误差</button></div>
   </div>
   <p id="validation-status" class="notice" role="status"></p>
   <details class="model-details" id="public-benchmark"><summary>公开实测基准</summary>
